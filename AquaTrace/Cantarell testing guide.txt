@@ -1,0 +1,52 @@
+AquaTrace   |   173 Cantarell PNGs
+
+Launch the full Python app. In Dashboard or Image lab choose an original
+PNG from oilspill-detection-dataset-main/IMAGES/IMG-RGB. Click Analyze
+image. Use the numbered panels 06 through 10 to review the scenario.
+Try IMG_07_TILE_004.png. Previously archived reports stay unchanged.
+
+What the data means
+
+Sentinel-1 scene start times come from IMG_FNAME in the source dataset.
+Time is UTC. The image bounds are from its associated raster. U-Net
+estimates a mask. The reference mask is used only to measure overlap.
+If the mask is empty, the example starts at the tile center.
+
+The included 2020 scenarios use simulated wind (5 m/s), simulated
+current (0.20 m/s) and three fictional tracks. All tiles use the same
+test assumptions. The path starts at the selected image location.
+The apparent vessel matches are exercises and cannot identify a polluter.
+The separate Louisiana 2024 Gulf data is never assigned to these PNGs.
+
+Optional historical data
+
+With network access and the project dependencies installed, run
+python fetch_cantarell.py IMG_07_TILE_004
+using the Python interpreter from the project virtual environment.
+Replace the tile identifier for other images. This sends the tile
+center and time range to Open-Meteo (ERA5) and HYCOM (GOFS 3.1).
+It requests hourly 10 m wind and three-hour surface current estimates.
+Current components are interpolated to hourly intervals. Reanalyze the
+image after importing. Live retrieval needs verification on your network.
+The script preserves existing CSVs. Check provider terms and attribution
+before distributing downloaded data.
+
+For manual imports, put files in data/cantarell/IMG_07_TILE_004/
+using the chosen tile ID. wind.csv and current.csv each require columns
+time_utc,east_m_s,north_m_s
+Use one UTC row per hour from three hours before the scene hour through
+25 hours after it, inclusive. Use velocity toward east and north in m/s.
+Only import verified local records appropriate for that tile.
+
+For real vessel tracking supply ais.csv with these column names
+MMSI,BaseDateTime,LAT,LON,SOG,COG
+Use UTC timestamps, degrees, knots and course in degrees. Include local
+coverage for 45 minutes either side of the assumed release two hours
+before acquisition. Sparse records can fail coverage checks. Empty search
+results are valid. Imported tracks use anonymous identifiers. Keep any
+licensed or private data local. The app labels each source separately.
+
+Source links
+https://doi.org/10.5281/zenodo.22214144
+https://open-meteo.com/en/docs/historical-weather-api
+https://ncss.hycom.org/thredds/catalogs/GLBy0.08/expt_93.0_uv3z.html

@@ -1,0 +1,46 @@
+AquaTrace
+Marine oil spill detection and vessel investigation
+
+Extract the entire AquaTrace folder before opening any files.
+
+See Cantarell testing guide.txt for 173 PNGs with simulated context.
+See Gulf testing guide.txt for all 12 sample locations.
+
+QUICK DEMO
+Open AquaTrace.html in a browser. No login or installation is required.
+Choose data/cases/C-raw.jpg in Upload SAR image, then click Analyze image.
+Use the timeline and vessel list to explore the historical Gulf example.
+GULF-C-02H.pdf shows the results for a two-hour drift estimate.
+
+FULL APPLICATION
+Install Python 3.11 (64-bit). An internet connection is required on first
+launch to install dependencies. The compiled frontend is included.
+
+Windows    Double-click Start AquaTrace.bat
+macOS      Double-click Start AquaTrace.command
+Linux      Run python3.11 run_project.py in the extracted folder
+
+If a launcher cannot open, open a terminal in the AquaTrace folder.
+On Windows use py -3.11 run_project.py
+On macOS or Linux use python3.11 run_project.py
+
+Keep the terminal open. Use the browser address printed by the launcher.
+Choose a username and a password of at least eight characters to create
+the first administrator. Sign out and choose Create an account to add a
+regular user. Keep your installation and its database private.
+
+FIRST INVESTIGATION
+Open Dashboard, upload data/tiles/C.tif and choose Analyze image.
+Choose New investigation, fill in the details and save the investigation.
+Review the results and download a PDF. Use Image lab for the 2020 samples.
+
+The Gulf examples use historical weather and ship tracks. A dark radar
+feature alone cannot confirm an oil spill or identify who caused it.
+
+OPTIONAL AI CHAT
+Set OPENROUTER_API_KEY on the server before launch using your own key.
+Read the AI Investigation Assistant section of README.md before sending
+messages. The core analysis runs without an API key.
+
+See README.md for setup, model tests and data coverage. See SOURCES.md
+and notices for attribution. Press Ctrl+C in the terminal to stop the app.

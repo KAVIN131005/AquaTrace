@@ -1,0 +1,28 @@
+# Secrets & API keys (NEVER commit)
+.env
+.env.*
+!.env.example
+.openrouter.local
+
+# Python virtual environments & caches
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# Node / Frontend dependencies
+node_modules/
+ocean-trace-web/node_modules/
+
+# Local SQLite database (user accounts, cases, reports, chat history)
+data/workspace.sqlite3
+*.sqlite3
+*.db
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+*.log

@@ -1,0 +1,23 @@
+AquaTrace | Northern Gulf of Mexico | Sentinel-1 | 15 January 2024 UTC
+Use the expanded AquaTrace client for tiles D through L. The original client only recognizes A through C.
+Dashboard > Upload SAR image > choose a TIFF or its matching raw JPEG > Analyze image.
+Alternatively choose a tile in Gulf sample and click Load sample, then Analyze image.
+Each TIFF and JPEG pair represents one location. Try K for high model overlap, J for partial overlap and F for a search with no vessel matches.
+These selected dark features have no verified oil labels. Use the 22 held-out Cantarell images for segmentation evaluation.
+The three age assumptions are scenarios, not independent observations. The table uses 2 hours and a 15 km radius.
+All tiles use the same regional wind and current time series and historical AIS archive.
+Contains modified Copernicus Sentinel data (2024). See SOURCES.md for credits.
+
+Tile   Latitude    Longitude    Dark pixels   Model overlap (pixels)   Vessel tracks
+A      29.350071   -91.508440         117                0                 6
+B      29.246558   -91.556376         826                0                 9
+C      29.308559   -91.455589         557              124                10
+D      29.267744   -91.458207         106                0                 8
+E      29.406093   -91.686631         141                0                 1
+F      29.401797   -91.621655         102                0                 0
+G      29.399364   -91.568452         106                0                 0
+H      29.413654   -91.495381         143                0                 4
+I      29.408127   -91.449789         144                0                 8
+J      29.409844   -91.398033         428               28                 8
+K      29.401360   -91.330904        4693             3720                 9
+L      29.357826   -91.571187         104                0                 5

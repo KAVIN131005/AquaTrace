@@ -1,0 +1,21 @@
+.library{max-width:1060px;margin:auto;overflow-wrap:anywhere}
+.library h1{font-size:clamp(26px,3vw,36px);margin:0 0 10px;letter-spacing:-.03em}
+.library h2{margin:6px 0;font-size:18px}
+.library p,.library time{font-size:14px;color:var(--muted);line-height:1.55;margin:6px 0}
+.library .bar,.library article{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
+.library .bar{margin:22px 0}
+.library article,.library form{background:var(--surface);border:1px solid var(--rim);border-radius:14px;padding:20px;margin:14px 0}
+.library article>div:first-child{flex:1;min-width:min(100%,260px)}
+.library a,.library summary{color:var(--sea);font-size:14px;cursor:pointer}
+.library button,.library input,.library select,.library textarea{border:1px solid #355067;background:#0c1b2a;color:#eafaff;border-radius:9px;padding:11px 14px;font:inherit;font-size:14px;max-width:100%}
+.library button{cursor:pointer;font-weight:650}
+.library button:hover{border-color:var(--sea)}
+.library button:disabled{opacity:.55;cursor:wait}
+.library textarea{width:100%;display:block;margin:10px 0;resize:vertical}
+.library .primary{background:var(--sea);color:#082436}
+.library label{font-size:14px;display:block;max-width:100%}
+.library .tag{display:inline-block;border-radius:6px;font-size:12px;font-weight:650;padding:5px 9px;background:#133c41;color:#85eee0}
+.library .pending{background:#403424;color:#ffcf86}
+.library article.fresh{border-left:4px solid #ffcf86}
+.library [role=alert]{color:#ffb4b4}
+.library .empty{padding:40px 12px;border:1px dashed #385369;border-radius:12px;text-align:center}
