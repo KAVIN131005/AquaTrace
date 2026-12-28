@@ -172,10 +172,18 @@ def fetch_historical_events(
     body = response.json()
     entries = body.get("entries") or []
     events: list[dict[str, Any]] = []
+    # Strict spatial filter: GFW v3 /events can occasionally return out-of-region port visits
+    pad = 0.75
+    min_lon, max_lon = min(west, east) - pad, max(west, east) + pad
+    min_lat, max_lat = min(south, north) - pad, max(south, north) + pad
     for entry in entries:
         pos = entry.get("position") or {}
         lat = pos.get("lat")
         lon = pos.get("lon")
+        if lat is None or lon is None:
+            continue
+        if not (min_lat <= float(lat) <= max_lat and min_lon <= float(lon) <= max_lon):
+            continue
         vessel = entry.get("vessel") or {}
         events.append({
             "event_id": entry.get("id"),

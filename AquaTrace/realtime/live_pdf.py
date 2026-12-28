@@ -209,19 +209,64 @@ def generate_live_pdf(payload: dict[str, Any], case_id: str, owner: str) -> byte
         y = write_lines(y, "Drift simulation: Not run.", 21, False, MUTED)
     y += 14
 
-    y = section(y, "6. Vessel Attribution & Anomaly Ranking")
+    y = section(y, "6. Environmental Impact Assessment")
+    impact = payload.get("impact") or {}
+    if impact:
+        risk_lbl = str(impact.get("overall_risk", "low")).upper()
+        risk_col = "#b91c1c" if risk_lbl in ("CRITICAL", "HIGH") else AMBER if risk_lbl == "MODERATE" else TEAL
+        y = write_lines(
+            y,
+            f"Overall Risk: {risk_lbl}  |  Sensitive Zones: {impact.get('total_sensitive_zones', 0)}  |  "
+            f"Protected Areas: {impact.get('protected_area_count', 0)}  |  Fishing/Aquaculture: {impact.get('fishing_zone_count', 0)}",
+            20,
+            True,
+            risk_col,
+        )
+        for z in (impact.get("zones") or [])[:6]:
+            eta = f"ETA ~{z['estimated_approach_hours']}h" if z.get("estimated_approach_hours") is not None else "outside track"
+            y = write_lines(y, f"  • [{z.get('risk_level','').upper()}] {z.get('name')} ({z.get('category')}) — {z.get('distance_km')} km {z.get('direction')} ({eta})", 18)
+    else:
+        y = write_lines(y, "Environmental impact assessment: Not run for this snapshot.", 20, False, MUTED)
+    y += 12
+
+    y = section(y, "7. SAR Ship Cross-Verification (Dark Targets)")
+    sar_v = payload.get("sar_vessels") or {}
+    if sar_v:
+        y = write_lines(
+            y,
+            f"Method: {sar_v.get('method', '2D-CFAR')}  |  Targets: {sar_v.get('total_targets', 0)}  |  "
+            f"Matched AIS: {sar_v.get('matched_count', 0)}  |  Unmatched Dark Candidates: {sar_v.get('unmatched_count', 0)}",
+            20,
+            True,
+        )
+        y = write_lines(y, sar_v.get("caveat", ""), 17, False, MUTED)
+        sv_img = _decode_data_url(sar_v.get("overlay_img_base64"))
+        if sv_img and y < 1200:
+            sv_fit = sv_img.copy()
+            sv_fit.thumbnail((560, 280))
+            pages[-1].paste(sv_fit, (70, y))
+            y += sv_fit.height + 20
+    else:
+        y = write_lines(y, "SAR vessel cross-verification: Not run for this snapshot.", 20, False, MUTED)
+    y += 12
+
+    # Page 3 if needed for full Attribution, Uncertainty & Officer Verification
+    if y > 1120:
+        y = new_page("Vessel Attribution & Verification")
+
+    y = section(y, "8. Vessel Attribution, Anomaly & Behaviour Profile")
     if attr and attr.get("candidates"):
-        y = write_lines(y, f"Model: {attr.get('model')}   |   Total Candidates: {attr.get('candidate_count')}", 20, False, MUTED)
-        y = write_lines(y, "DISCLAIMER: Investigation indicators only — not proof of illegal activity.", 20, True, AMBER)
+        y = write_lines(y, f"Model: {attr.get('model')}   |   Total Candidates: {attr.get('candidate_count')}   |   Fleet Baseline SOG: {attr.get('fleet_baseline_sog_kn') or 'N/A'} kn", 19, False, MUTED)
+        y = write_lines(y, "DISCLAIMER: Investigation indicators only — not proof of illegal activity.", 19, True, AMBER)
         y += 6
         for cand in attr["candidates"][:10]:
-            if y > 1520:
+            if y > 1480:
                 y = new_page("Vessel Attribution (Continued)")
             sc = cand.get("scores") or {}
             y = write_lines(
                 y,
                 f"#{cand.get('rank')}  {cand.get('name')}  (MMSI: {cand.get('mmsi') or 'N/A'})  —  Score: {sc.get('combined')} / 100",
-                21,
+                20,
                 True,
             )
             y = write_lines(
@@ -234,10 +279,37 @@ def generate_live_pdf(payload: dict[str, Any], case_id: str, owner: str) -> byte
             )
             reasons = "; ".join(cand.get("evidence_reasons") or [])
             if reasons:
-                y = write_lines(y, f"     Evidence: {reasons}", 18)
+                y = write_lines(y, f"     Evidence: {reasons}", 17)
             y += 4
     else:
-        y = write_lines(y, "Vessel attribution: No candidates ranked in this snapshot.", 21, False, MUTED)
+        y = write_lines(y, "Vessel attribution: No candidates ranked in this snapshot.", 20, False, MUTED)
+    y += 12
+
+    if y > 1320:
+        y = new_page("Uncertainty & Officer Verification")
+
+    y = section(y, "9. Spill Shape, Confidence & Uncertainty Summary")
+    feats = ((det.get("geojson") or {}).get("features") or [])
+    if feats:
+        y = write_lines(y, f"Uncertainty Pixel Share: {det.get('uncertainty_pct', 0)}%   |   High-Confidence Threshold: {det.get('high_conf_threshold', 0.75)}", 19)
+        for ft in feats[:8]:
+            p = ft.get("properties") or {}
+            y = write_lines(
+                y,
+                f"  • {p.get('slick_id')} [{p.get('review_status','pending').upper()}]: {p.get('area_km2')} km² · {p.get('shape_class','')} · "
+                f"elong {p.get('elongation_ratio','—')} · conf {(float(p.get('mean_probability',0))*100):.0f}%",
+                17,
+            )
+    else:
+        y = write_lines(y, "No geolocated slick polygons recorded.", 19, False, MUTED)
+    y += 12
+
+    y = section(y, "10. Officer Verification & Comments")
+    v_status = (payload.get("verification_status") or "Pending Officer Review").strip()
+    v_comments = (payload.get("officer_comments") or "No officer comments recorded at export time.").strip()
+    y = write_lines(y, f"Verification Status: {v_status}", 21, True, TEAL)
+    y = write_lines(y, f"Comments: {v_comments}", 19)
+    y = write_lines(y, f"Submitted by: {owner}   |   UTC Timestamp: {now_iso}", 18, False, MUTED)
 
     buf = BytesIO()
     pages[0].save(buf, format="PDF", resolution=150, save_all=True, append_images=pages[1:])

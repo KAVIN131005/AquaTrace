@@ -24,7 +24,6 @@ AquaTrace/
 ├── Start AquaTrace.bat             # Windows launcher
 ├── Start AquaTrace.command         # macOS launcher
 ├── start_local.sh                  # Linux/macOS shell launcher
-├── AquaTrace.html                  # Standalone offline viewer
 ├── test_full_project.py            # Model & investigation tests
 ├── test_accounts.py                # Account & report tests
 ├── test_cantarell.py               # Cantarell analysis tests
@@ -32,15 +31,19 @@ AquaTrace/
 │   ├── router.py                   # Realtime FastAPI routes
 │   ├── config.py                   # Environment config loader (.env)
 │   ├── sentinel_hub.py             # Copernicus Data Space / Sentinel Hub
+│   ├── satellite_compare.py        # Multi-epoch S1 pixel-diff comparison
+│   ├── sar_vessels.py              # 2D-CFAR SAR ship detection & AIS cross-match
+│   ├── impact.py                   # OSM Overpass coastal/MPA impact assessment
+│   ├── alerts_notifier.py          # Optional SMTP incident email dispatcher
 │   ├── cerulean.py                 # Cerulean slick feed
 │   ├── openwaters.py               # OpenWaters live AIS
 │   ├── gfw.py                      # Global Fishing Watch API
 │   ├── copernicus_marine.py        # Copernicus Marine ocean currents
 │   ├── open_meteo.py               # Open-Meteo wind & marine weather
-│   ├── drift_engine.py             # Surface drift calculation
-│   ├── attribution.py              # Live vessel attribution
-│   ├── unet_tiler.py               # Tiled U-Net inference
-│   ├── live_pdf.py                 # Live investigation PDF export
+│   ├── drift_engine.py             # Multi-scenario RK2 drift & spread cone
+│   ├── attribution.py              # Isolation Forest & behaviour profiling
+│   ├── unet_tiler.py               # Tiled U-Net inference & shape metrics
+│   ├── live_pdf.py                 # Multi-page investigation PDF export
 │   └── errors.py                   # Shared error handling
 ├── ocean-trace-web/                # Vue 3 + Vite + MapLibre/Leaflet frontend
 │   ├── src/                        # Application source & views
@@ -54,7 +57,7 @@ AquaTrace/
 └── oil_unet_bucket/                # Gulf U-Net model weights & notes
 ```
 
-> **Local-only (ignored by Git):** `.env`, `.venv/`, `node_modules/`, `data/workspace.sqlite3`, `oilspill-detection-dataset-main/` (raw PNG/CSV/splits), `data/cases/`, `data/tiles/`, and spreadsheet/image files.
+> **Local-only (ignored by Git):** `.env`, `.venv/`, `node_modules/`, `AquaTrace.html` (standalone offline bundle), `data/workspace.sqlite3`, `oilspill-detection-dataset-main/` (raw PNG/CSV/splits), `data/cases/`, `data/tiles/`, and spreadsheet/image files.
 
 ## Prerequisites
 
@@ -102,7 +105,7 @@ python3 run_project.py
 
 The first run creates `.venv`, installs dependencies from `requirements-api.txt`, starts the FastAPI server, and opens the dashboard at `http://127.0.0.1:8001/` (or the next free port printed in the terminal). Press `Ctrl+C` to stop.
 
-**Offline viewer:** Open `AquaTrace/AquaTrace.html` directly in a browser (no server or account required).
+*(If you have a local-only offline `AquaTrace.html` bundle, you can also open it directly in a browser without a server or account.)*
 
 ### 3. Rebuild Frontend (optional)
 

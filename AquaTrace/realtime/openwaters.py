@@ -97,13 +97,23 @@ def fetch_vessels_snapshot(
 ) -> dict[str, Any]:
     """Query OpenWaters REST /v1/vessels for vessels currently in the bounding box."""
     cfg = get_config()
+    # Normalize & clamp bbox to valid WGS-84 range and safe span so OpenWaters never rejects "bbox out of range"
+    west, east = min(float(west), float(east)), max(float(west), float(east))
+    south, north = min(float(south), float(north)), max(float(south), float(north))
+    west = max(-180.0, min(180.0, west))
+    east = max(-180.0, min(180.0, east))
+    south = max(-85.0, min(85.0, south))
+    north = max(-85.0, min(85.0, north))
     if west >= east or south >= north:
-        raise RealtimeAPIError(
-            service="openwaters_ais",
-            stage="vessels_snapshot",
-            status_code=422,
-            message="Invalid bounding box: ensure west < east and south < north.",
-        )
+        return {"bbox": [west, south, east, north], "count": 0, "vessels": []}
+    # OpenWaters rejects overly wide bounding boxes; cap span cleanly around the center
+    max_span = 8.0
+    if (east - west) > max_span:
+        cx = (west + east) / 2.0
+        west, east = max(-180.0, cx - max_span / 2.0), min(180.0, cx + max_span / 2.0)
+    if (north - south) > max_span:
+        cy = (south + north) / 2.0
+        south, north = max(-85.0, cy - max_span / 2.0), min(85.0, cy + max_span / 2.0)
 
     # OpenWaters expects minLat,minLon,maxLat,maxLon
     params: dict[str, str] = {

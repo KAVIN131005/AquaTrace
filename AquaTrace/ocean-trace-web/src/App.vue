@@ -15,8 +15,8 @@
       <div class="brand">
         <Icon name="brand"/>
         <div>
-          <div class="brand-name">AquaTrace</div>
-          <div class="brand-role">Satellite investigation</div>
+          <div class="brand-name">OCEAN TRACE</div>
+          <div class="brand-role">AquaTrace · Satellite Intel</div>
         </div>
       </div>
 
@@ -30,24 +30,27 @@
           <router-link to="/activity" class="nav-link" active-class="active"><Icon name="history"/>Activity logs</router-link>
         </template>
         <div class="nav-heading">Workspace</div>
-        <router-link to="/" class="nav-link" active-class="active"><Icon name="gulf"/>Dashboard</router-link>
-        <router-link to="/live" class="nav-link" active-class="active"><Icon name="layers"/>Live Ocean Monitor</router-link>
-        <router-link to="/history" class="nav-link" active-class="active"><Icon name="history"/>History</router-link>
-        <router-link to="/evidence" class="nav-link" active-class="active"><Icon name="folder"/>Evidence management</router-link>
+        <router-link to="/" class="nav-link" active-class="active"><Icon name="grid"/>Dashboard</router-link>
+        <router-link to="/live" class="nav-link" active-class="active"><Icon name="satellite"/>Live Ocean Monitor</router-link>
+        <router-link to="/new-investigation" class="nav-link" active-class="active"><Icon name="lab"/>New Investigation</router-link>
+        <router-link to="/history" class="nav-link" active-class="active"><Icon name="history"/>Existing Cases</router-link>
+        <router-link to="/evidence" class="nav-link" active-class="active"><Icon name="folder"/>Evidence Management</router-link>
         <router-link to="/reports" class="nav-link" active-class="active"><Icon name="file"/>Reports</router-link>
-        <router-link v-if="session.user.role==='admin'" to="/alerts" class="nav-link" active-class="active"><Icon name="bell"/>Alerts &amp; notifications <b v-if="session.unread" class="count">{{session.unread}}</b></router-link>
-        <router-link to="/assistant" class="nav-link" active-class="active"><Icon name="chat"/>AI Investigation Assistant</router-link>
-        <div class="nav-heading">Imagery</div>
-        <router-link to="/new-investigation" class="nav-link" active-class="active"><Icon name="lab"/>Image lab</router-link>
-        <router-link to="/results" class="nav-link" active-class="active"><Icon name="layers"/>Image results</router-link>
-        <router-link to="/image-summary" class="nav-link" active-class="active"><Icon name="file"/>Image summary</router-link>
+        <router-link v-if="session.user.role==='admin'" to="/alerts" class="nav-link" active-class="active"><Icon name="bell"/>Alerts &amp; Notifications <b v-if="session.unread" class="count">{{session.unread}}</b></router-link>
+        <router-link to="/assistant" class="nav-link" active-class="active"><Icon name="spark"/>AI Assistant</router-link>
+        <div class="nav-heading">Analysis &amp; Imagery</div>
+        <router-link to="/results" class="nav-link" active-class="active"><Icon name="droplet"/>Spill Results</router-link>
+        <router-link to="/image-summary" class="nav-link" active-class="active"><Icon name="compare"/>Image Summary</router-link>
       </nav>
 
       <div class="sidebar-footer">
-        <div class="user-email">{{session.user.display||session.user.name}} · {{session.user.role==='admin'?'Administrator':'User'}}</div>
+        <div class="user-card">
+          <div class="u-name" :title="session.user.display||session.user.name">{{session.user.display||session.user.name}}</div>
+          <span class="role-pill">{{roleLabel(session.user.role)}}</span>
+        </div>
         <button class="logout-btn" :disabled="leaving" @click="signOut">Sign out</button>
         <p v-if="logoutError" role="alert">{{logoutError}}</p>
-        <button class="logout-btn" @click="clearCase(true)"><Icon name="bin"/>Clear uploaded image</button>
+        <button class="logout-btn subtle" @click="clearCase(true)"><Icon name="bin"/>Clear uploaded image</button>
       </div>
     </aside>
 
@@ -70,6 +73,7 @@ import { store } from './store'
 import {useRouter} from 'vue-router'
 import {request,session} from './session'
 const router=useRouter(),leaving=ref(false),logoutError=ref('')
+const roleLabel=r=>({admin:'Administrator',officer:'Officer',analyst:'Analyst',user:'Analyst'})[r]||'User'
 const poll=setInterval(async()=>{
   const user=session.value?.user
   if(!user||document.hidden)return
@@ -105,45 +109,48 @@ function clearCase(manual=false) {
 
 <style>
 *{box-sizing:border-box}
-:root{color-scheme:dark;--surface:#101f30;--rim:#23394b;--muted:#adbdcc;--sea:#68e3d2}
-body{margin:0}
-button,input,select{font-family:inherit}
-:focus-visible{outline:3px solid #7dd3fc;outline-offset:4px}
+body{margin:0;background:var(--bg);color:var(--text);font-family:var(--font-sans)}
+button,input,select,textarea{font-family:inherit}
+:focus-visible{outline:2px solid var(--cyan);outline-offset:3px}
 .ot-icon,.ot-symbol{flex:none;vertical-align:middle}
-.ot-symbol{width:38px;height:38px}
+.ot-symbol{width:36px;height:36px}
 .app-shell{display:flex;height:100vh;height:100dvh;overflow:hidden;background:#08121f;color:#f0f6fd}
-.sidebar,.mobile-header{background:#0b1726;border-right:1px solid #203246}
-.sidebar{display:flex;flex-direction:column;width:244px;flex:none;overflow:auto;padding:28px 16px 20px}
-.brand,.brand-row,.nav-link,.logout-btn,.user-email,.mobile-header{display:flex;align-items:center;gap:12px}
-.brand{padding:0 7px 26px;border-bottom:1px solid var(--rim)}
-.brand-name{font-weight:780;letter-spacing:.095em;font-size:15px}
-.brand-role{font-size:12px;color:#9bb0c5;margin-top:4px}
-.nav-heading{font-size:10.5px;color:#8fa6bc;font-weight:700;letter-spacing:.16em;text-transform:uppercase;margin:18px 10px 6px}
-.nav{flex:1;display:flex;flex-direction:column;gap:5px}
-.nav-link{padding:10px;color:var(--muted);text-decoration:none;font-size:14px;font-weight:520;border:1px solid transparent;border-radius:10px;transition:background .18s,color .18s}
-.count{margin-left:auto;border-radius:20px;padding:3px 7px;font-size:12px;background:#ffcf86;color:#34240e}
-.nav-link:hover,.logout-btn:hover{background:#192c3f;color:white}
+.sidebar,.mobile-header{background:#0b1726;color:#f0f6fd;border-right:1px solid #203246}
+.sidebar{display:flex;flex-direction:column;width:244px;flex:none;overflow-y:auto;padding:24px 14px 18px}
+.brand,.brand-row,.nav-link,.logout-btn,.mobile-header{display:flex;align-items:center;gap:11px}
+.brand{padding:0 7px 20px;border-bottom:1px solid var(--rim)}
+.brand-name{font-weight:780;letter-spacing:.095em;font-size:14.5px;color:#f0f6fd}
+.brand-role{font-size:11.5px;color:#9bb0c5;margin-top:3px;font-weight:500}
+.nav-heading{font-size:10.5px;color:#8fa6bc;font-weight:700;letter-spacing:.15em;text-transform:uppercase;margin:18px 10px 6px}
+.nav{flex:1;display:flex;flex-direction:column;gap:4px}
+.nav-link{position:relative;padding:9px 10px;color:var(--muted);text-decoration:none;font-size:13.5px;font-weight:520;border:1px solid transparent;border-radius:10px;transition:background .16s,color .16s}
+.count{margin-left:auto;border-radius:20px;padding:2px 7px;font-size:11px;font-family:var(--font-mono);font-weight:700;background:#ffcf86;color:#34240e}
+.nav-link:hover,.logout-btn:hover{background:#192c3f;color:#ffffff}
 .nav-link.active{background:#123238;border-color:#20464f;color:#85eee0;font-weight:640}
-.sidebar-footer{border-top:1px solid var(--rim);padding:20px 4px 0;margin-top:28px}
-.user-email{overflow-wrap:anywhere;font-size:12px;color:var(--muted);margin:0 6px 16px;gap:9px}
-.user-email:before{content:"";width:7px;height:7px;border-radius:50%;background:var(--sea);box-shadow:0 0 0 4px #68e3d219}
-.logout-btn,.menu-btn{cursor:pointer;background:transparent;border:1px solid #314459;border-radius:9px;color:var(--muted);padding:11px;font-size:13px}
-.logout-btn{margin-top:7px;width:100%;justify-content:center;gap:8px}
-.workspace{flex:1;min-width:0;overflow-y:auto;background:radial-gradient(ellipse 65% 460px at 85% -10%,#12354588,transparent)}
-.workspace-inner{max-width:1320px;margin:auto;padding:clamp(24px,3vw,48px)}
+.nav-link.active::before{display:none}
+.sidebar-footer{border-top:1px solid var(--rim);padding:16px 4px 0;margin-top:20px}
+.user-card{display:flex;flex-direction:column;align-items:flex-start;gap:6px;padding:8px 10px;margin-bottom:10px;background:#101f30;border:1px solid #23394b;border-radius:9px}
+.u-name{display:flex;align-items:center;gap:7px;font-size:12.5px;font-weight:600;color:#e6f0f8;width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.u-name::before{content:"";flex:none;width:7px;height:7px;border-radius:50%;background:var(--sea);box-shadow:0 0 0 3px #68e3d219}
+.role-pill{display:inline-block;font-size:10px;font-family:var(--font-mono);text-transform:uppercase;letter-spacing:.05em;padding:2px 7px;border-radius:5px;background:#123238;color:#85eee0;border:1px solid #20464f;font-weight:600}
+.logout-btn,.menu-btn{cursor:pointer;background:transparent;border:1px solid #314459;border-radius:9px;color:var(--muted);padding:10px;font-size:12.5px;font-weight:500;transition:all .16s ease}
+.logout-btn.subtle{border-color:#23394b;color:#9bb0c5}
+.logout-btn{margin-top:7px;width:100%;justify-content:center;gap:7px}
+.workspace{flex:1;min-width:0;overflow-y:auto;background:radial-gradient(ellipse 65% 460px at 85% -10%,#12354588,transparent),#08121f;color:#f0f6fd}
+.workspace-inner{max-width:1360px;margin:auto;padding:clamp(18px,2.5vw,34px)}
 .mobile-header,.veil{display:none}
-@media(max-width:900px){
+@media(max-width:960px){
   .app-shell{flex-direction:column}
-  .mobile-header{display:flex;justify-content:space-between;padding:10px 18px;height:62px;border-bottom:1px solid var(--rim)}
-  .menu-btn{font-size:18px;padding:6px 10px}
-  .ot-symbol{width:32px;height:32px}
-  .sidebar{position:fixed;top:62px;bottom:0;left:0;z-index:20;visibility:hidden;transform:translateX(-100%)}
-  .sidebar.open{visibility:visible;transform:none}
-  .veil{display:block;background:#02081299;position:fixed;inset:62px 0 0;width:100%;z-index:19;border:0}
-  .workspace-inner{padding:24px 16px}
+  .mobile-header{display:flex;justify-content:space-between;padding:10px 16px;height:60px;border-right:0;border-bottom:1px solid var(--rim);z-index:25}
+  .menu-btn{font-size:18px;padding:6px 11px}
+  .ot-symbol{width:30px;height:30px}
+  .sidebar{position:fixed;top:60px;bottom:0;left:0;z-index:30;visibility:hidden;transform:translateX(-100%);transition:transform .22s ease,visibility .22s ease}
+  .sidebar.open{visibility:visible;transform:none;box-shadow:16px 0 40px rgba(0,0,0,.55)}
+  .veil{display:block;background:rgba(2,8,18,.68);backdrop-filter:blur(4px);position:fixed;inset:60px 0 0;width:100%;z-index:29;border:0}
+  .workspace-inner{padding:18px 14px}
 }
 @media print{
   .sidebar,.mobile-header,.veil{display:none!important}
-  .app-shell,.workspace,.workspace-inner{display:block!important;overflow:visible!important;height:auto!important;padding:0!important;background:white!important}
+  .app-shell,.workspace,.workspace-inner{display:block!important;overflow:visible!important;height:auto!important;padding:0!important;background:white!important;color:#0f172a!important}
 }
 </style>

@@ -68,6 +68,12 @@ def database():
                 INSERT INTO alerts(case_id,kind,message) VALUES (NEW.case_id,'Report','PDF generated');
             END;
             """)
+            # Safe additive migrations for evidence verification status & officer note
+            ev_cols = {r['name'] for r in conn.execute("PRAGMA table_info(evidence)").fetchall()}
+            if 'review_status' not in ev_cols:
+                conn.execute("ALTER TABLE evidence ADD COLUMN review_status TEXT DEFAULT 'pending'")
+            if 'review_note' not in ev_cols:
+                conn.execute("ALTER TABLE evidence ADD COLUMN review_note TEXT DEFAULT ''")
             yield conn
     finally:
         conn.close()
@@ -237,9 +243,10 @@ def alerts(request: Request):
     with database() as conn:
         user = require_user(conn,request,True)
         return [dict(r) for r in conn.execute("""
-            SELECT a.id,a.kind,a.message,a.case_id,a.created,c.name,
+            SELECT a.id,a.kind,a.message,a.case_id,a.created,
+            COALESCE(c.name, 'Live Ocean Monitor') AS name,
             (a.seen OR x.alert_id IS NOT NULL) AS seen FROM alerts a
-            JOIN cases c ON a.case_id=c.id LEFT JOIN receipts x ON x.alert_id=a.id AND x.name=?
+            LEFT JOIN cases c ON a.case_id=c.id LEFT JOIN receipts x ON x.alert_id=a.id AND x.name=?
             ORDER BY a.id DESC""",(user['name'],))]
 
 
@@ -257,7 +264,9 @@ def read_alert(item_id: int, request: Request):
 def evidence_list(case_id: int, request: Request):
     with database() as conn:
         case_access(conn,request,case_id)
-        return [dict(r) for r in conn.execute("""SELECT id,author,created,note,filename,digest,reviewed_by
+        return [dict(r) for r in conn.execute("""SELECT id,author,created,note,filename,digest,reviewed_by,
+            COALESCE(review_status, CASE WHEN reviewed_by IS NOT NULL THEN 'reviewed' ELSE 'pending' END) AS review_status,
+            COALESCE(review_note, '') AS review_note
             FROM evidence WHERE case_id=? ORDER BY id DESC""",(case_id,))]
 
 
@@ -298,19 +307,28 @@ def evidence_file(case_id: int, item_id: int, request: Request):
             'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'})
 
 
+class EvidenceReview(BaseModel):
+    status: Literal['reviewed','accepted','disputed'] = 'reviewed'
+    note: str = Field(default='',max_length=500)
+
+
 @router.post('/cases/{case_id}/evidence/{item_id}/review')
-def review_evidence(case_id: int, item_id: int, request: Request):
+def review_evidence(case_id: int, item_id: int, request: Request, body: Optional[EvidenceReview] = None):
     with database() as conn:
         user = require_user(conn,request,True)
-        if not conn.execute('UPDATE evidence SET reviewed_by=? WHERE id=? AND case_id=?',
-                            (user['name'],item_id,case_id)).rowcount:
+        status = body.status if body else 'reviewed'
+        note = body.note.strip() if body else ''
+        if not conn.execute(
+            'UPDATE evidence SET reviewed_by=?, review_status=?, review_note=? WHERE id=? AND case_id=?',
+            (user['name'],status,note,item_id,case_id)
+        ).rowcount:
             raise HTTPException(404,'Evidence unavailable.')
-        log(conn,user['name'],'Reviewed evidence',f'Case #{case_id} · Evidence #{item_id}')
-        return {'ok':True}
+        log(conn,user['name'],f'Marked evidence {status}',f'Case #{case_id} · Evidence #{item_id}')
+        return {'ok':True,'review_status':status}
 
 
 class UserChange(BaseModel):
-    role: Literal['admin','user']
+    role: Literal['admin','user','officer','analyst']
     active: bool
 
 
@@ -321,7 +339,7 @@ class CaseChange(BaseModel):
 
 class Preferences(BaseModel):
     display: str = Field(max_length=60)
-    muted: list[Literal['Investigation','AIS','Evidence','Report']]
+    muted: list[Literal['Investigation','AIS','Evidence','Report','LiveDetection','CoastalRisk','DarkVessel','HighRiskCandidate']]
 
 
 class PasswordChange(BaseModel):
@@ -381,11 +399,32 @@ def manage_case(case_id: int, change: CaseChange, request: Request):
 
 
 @router.get('/admin/activity')
-def activity(request: Request, before: int = 0):
+def activity(request: Request, before: int = 0, actor: Optional[str] = None, limit: int = 20):
     with database() as conn:
         require_user(conn,request,True)
-        return [dict(r) for r in conn.execute("""SELECT * FROM activity WHERE ?=0 OR id<?
-            ORDER BY id DESC LIMIT 50""",(before,before))]
+        lim = max(1, min(int(limit), 100))
+        if actor:
+            return [dict(r) for r in conn.execute(
+                """SELECT * FROM activity WHERE actor=? AND (?=0 OR id<?)
+                ORDER BY id DESC LIMIT ?""",
+                (actor, before, before, lim),
+            )]
+        return [dict(r) for r in conn.execute(
+            """SELECT * FROM activity WHERE ?=0 OR id<?
+            ORDER BY id DESC LIMIT ?""",
+            (before, before, lim),
+        )]
+
+
+@router.get('/admin/activity/users')
+def activity_users(request: Request):
+    with database() as conn:
+        require_user(conn,request,True)
+        return [dict(r) for r in conn.execute(
+            """SELECT actor AS name, COUNT(*) AS count, MAX(created) AS last_active
+            FROM activity WHERE actor IS NOT NULL AND actor<>''
+            GROUP BY actor ORDER BY last_active DESC"""
+        )]
 
 
 @router.post('/preferences')

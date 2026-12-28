@@ -1,16 +1,19 @@
 <script setup>
 import {computed,onMounted,onUnmounted,ref} from 'vue'
 import {request,session} from '../session'
+import {realtimeApi} from '../realtimeApi'
 const props=defineProps({page:String})
-const titles={admin:'Admin dashboard',users:'User management',investigations:'Investigations',activity:'Activity logs'}
+const titles={admin:'Admin Dashboard',users:'User Management',investigations:'Investigations',activity:'Activity Logs'}
 const statuses=['New','Under Review','Investigating','Resolved','Closed']
-const users=ref([]),cases=ref([]),logs=ref([]),busy=ref(false),error=ref(''),message=ref(''),query=ref(''),filter=ref(''),more=ref(false)
+const users=ref([]),cases=ref([]),logs=ref([]),activityUsers=ref([]),selectedActor=ref(null),overview=ref(null),busy=ref(false),error=ref(''),message=ref(''),query=ref(''),filter=ref(''),more=ref(false)
 const counts=computed(()=>statuses.map(label=>({label,count:cases.value.filter(c=>c.status===label).length})))
 const stats=computed(()=>[
-  ['Users',listError.value?'—':users.value.length,'/users'],
-  ['Investigations',cases.value.length,'/investigations'],
-  ['Unread alerts',session.value.unread,'/alerts'],
-  ['Saved reports',cases.value.filter(c=>c.generated_at).length+(session.value.archive?.length||0),'/reports']
+  ['Total Investigations', overview.value?.total_investigations ?? (cases.value.length+(session.value.archive?.length||0)), '/investigations', ''],
+  ['Active Incidents', overview.value?.active_incidents ?? cases.value.filter(c=>['New','Under Review','Investigating'].includes(c.status)).length, '/investigations', 'info'],
+  ['Detected Oil Spills', overview.value?.detected_spills ?? '—', '/live', 'danger'],
+  ['Candidate Vessels', overview.value?.candidate_vessels ?? '—', '/live', 'warn'],
+  ['Unread Alerts', overview.value?.unread_alerts ?? session.value.unread, '/alerts', 'danger'],
+  ['Users', listError.value?'—':users.value.length, '/users', '']
 ])
 const matches=(...values)=>values.join(' ').toLowerCase().includes(query.value.trim().toLowerCase())
 const results=computed(()=>{
@@ -29,11 +32,26 @@ function reportHistory(){
     }))
   ].sort((a,b)=>b.created.localeCompare(a.created))
 }
+async function loadActivityUsers(){
+  try{
+    const rows=await request('/admin/activity/users')
+    activityUsers.value=Array.isArray(rows)?rows:[]
+  }catch{activityUsers.value=[]}
+}
+async function selectActor(name){
+  selectedActor.value=name
+  logs.value=[]
+  more.value=false
+  await loadLogs(false)
+}
 async function loadLogs(append=false){
   try{
-    const rows=await request('/admin/activity'+(append?'?before='+logs.value.at(-1).id:''))
+    const params=new URLSearchParams({limit: props.page==='admin'?'5':'15'})
+    if(append && logs.value.length) params.set('before', String(logs.value.at(-1).id))
+    if(props.page==='activity' && selectedActor.value) params.set('actor', selectedActor.value)
+    const rows=await request('/admin/activity?'+params.toString())
     if(!Array.isArray(rows))throw Error('Invalid activity list')
-    more.value=rows.length===50
+    more.value=rows.length===(props.page==='admin'?5:15)
     logs.value=append?[...logs.value,...rows]:rows
     logsUnavailable.value=false
   }catch(e){
@@ -75,7 +93,15 @@ async function load(){
     cases.value=session.value.cases.map(c=>({...c,savedStatus:c.status}))
     await refreshUsers()
   }
-  if(['activity','admin'].includes(props.page))await loadLogs()
+  if(props.page==='admin'){
+    try{overview.value=await realtimeApi.overview()}catch{}
+  }
+  if(props.page==='activity'){
+    await loadActivityUsers()
+    if(selectedActor.value) await loadLogs()
+  } else if(props.page==='admin'){
+    await loadLogs()
+  }
 }
 async function run(fn){
   error.value=message.value=''
@@ -122,8 +148,12 @@ onUnmounted(()=>{
     <p v-if="message" role="status" class="tag">{{message}}</p>
     <template v-if="page==='admin'">
       <p v-if="!listError&&!refreshing">Workspace overview · {{users.filter(u=>u.active).length}} active accounts</p>
-      <div class="metrics">
-        <router-link v-for="[label,value,url] in stats" :key="url" :to="url">{{label}}<strong>{{value}}</strong></router-link>
+      <div class="kpi-grid">
+        <router-link v-for="[label,value,url,tone] in stats" :key="label" :to="url" :class="['kpi-card', tone]" style="text-decoration:none">
+          <div class="kpi-label">{{label}}</div>
+          <div class="kpi-value">{{value}}</div>
+          <div class="kpi-sub">Open view →</div>
+        </router-link>
       </div>
       <section v-if="!listError||users.length" class="directory" aria-label="User accounts">
         <div class="bar">
@@ -138,7 +168,7 @@ onUnmounted(()=>{
         <ul v-if="results.length">
           <li v-for="u in results" :key="u.name">
             <div><strong>{{u.display||u.name}}</strong><span v-if="u.name===session.user.name"> · You</span><p v-if="u.display">@{{u.name}}</p></div>
-            <span>{{u.role==='admin'?'Administrator':u.role==='user'?'User':''}}</span>
+            <span>{{({admin:'Administrator',officer:'Officer',analyst:'Analyst',user:'Analyst'})[u.role]||''}}</span>
             <span v-if="!listError" class="tag" :class="{pending:!u.active}">{{u.active?'Active':'Inactive'}}</span>
           </li>
         </ul>
@@ -169,13 +199,55 @@ onUnmounted(()=>{
         <strong v-else>{{results.length}} results</strong>
       </div>
     </template>
-    <template v-if="page==='admin'||page==='activity'">
-      <p class="empty" v-if="(!logsUnavailable || logs.length) && !busy && !(page==='admin'?logs:results).length">No activity to display.</p>
-      <article class="event" v-for="r in page==='admin'?logs.slice(0,5):results" :key="r.id">
-        <div><strong>{{r.action}}</strong><p><span v-if="r.actor">{{r.actor}} · </span>{{r.detail||'Account'}}</p></div>
+    <template v-if="page==='activity'">
+      <p>Select a user below to view only that account's recent activity (15 entries per page so large histories stay clean).</p>
+      <div class="bar">
+        <input type="search" v-model="query" placeholder="Search users or actions" aria-label="Search records"/>
+        <button v-if="selectedActor" @click="selectedActor=null;logs=[]">← All users</button>
+        <button :disabled="busy" @click="run(()=>{return selectedActor?loadLogs():loadActivityUsers()})">Refresh</button>
+        <strong class="mono">{{selectedActor ? `${logs.length} shown` : `${activityUsers.length} users`}}</strong>
+      </div>
+
+      <!-- User Picker (Default View: NO giant dump of 1000 logs!) -->
+      <template v-if="!selectedActor">
+        <p class="empty" v-if="!busy && !activityUsers.length">No user activity recorded yet.</p>
+        <article
+          v-for="u in activityUsers.filter(x => matches(x.name, x.last_active))"
+          :key="u.name"
+          style="cursor:pointer"
+          @click="run(()=>selectActor(u.name))"
+        >
+          <div>
+            <h2>@{{u.name}}</h2>
+            <time>Last active: {{u.last_active}} UTC</time>
+          </div>
+          <div style="display:flex;align-items:center;gap:12px">
+            <span class="tag info mono">{{u.count}} events</span>
+            <button type="button" @click.stop="run(()=>selectActor(u.name))">View activity →</button>
+          </div>
+        </article>
+      </template>
+
+      <!-- Selected User's Scoped Recent Activity -->
+      <template v-else>
+        <div class="bar" style="background:var(--surface-2)">
+          <strong>Recent activity for <span class="mono" style="color:#60a5fa">@{{selectedActor}}</span></strong>
+          <button @click="selectedActor=null;logs=[]">Switch user</button>
+        </div>
+        <p class="empty" v-if="!busy && !results.length">No matching activity for @{{selectedActor}}.</p>
+        <article class="event" v-for="r in results" :key="r.id">
+          <div><strong>{{r.action}}</strong><p>{{r.detail||'Account'}}</p></div>
+          <time>{{r.created}} UTC</time>
+        </article>
+        <button v-if="more" :disabled="busy" @click="run(()=>loadLogs(true))">Load 15 older events</button>
+      </template>
+    </template>
+    <template v-else-if="page==='admin'">
+      <p class="empty" v-if="(!logsUnavailable || logs.length) && !busy && !logs.length">No activity to display.</p>
+      <article class="event" v-for="r in logs.slice(0,5)" :key="r.id">
+        <div><strong>{{r.action}}</strong><p><span v-if="r.actor">@{{r.actor}} · </span>{{r.detail||'Account'}}</p></div>
         <time>{{r.created}} UTC</time>
       </article>
-      <button v-if="more&&page==='activity'" :disabled="busy" @click="run(()=>loadLogs(true))">Load older activity</button>
     </template>
     <template v-else>
       <p class="empty" v-if="!busy&&!listError&&!results.length">No matching records.</p>
@@ -184,7 +256,7 @@ onUnmounted(()=>{
           <div><h2>{{item.display||item.name}}</h2><p>@{{item.name}} {{item.name===session.user.name?'· Your account':''}}</p></div>
           <span v-if="listError" class="tag">{{item.role==='admin'?'Administrator':'Participant'}}</span>
           <template v-else-if="item.name!==session.user.name">
-            <label>Role <select v-model="item.role"><option value="user">User</option><option value="admin">Administrator</option></select></label>
+            <label>Role <select v-model="item.role"><option value="user">Analyst (User)</option><option value="analyst">Analyst</option><option value="officer">Investigation Officer</option><option value="admin">Administrator</option></select></label>
             <label><input type="checkbox" v-model="item.active"/> Active</label>
             <button :disabled="busy" @click="save(item)">Save access</button>
           </template>

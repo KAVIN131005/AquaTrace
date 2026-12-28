@@ -63,6 +63,45 @@ def _approx_polygon_metrics(ring_lonlat: list[list[float]]) -> tuple[float, floa
     return abs(area2) / 2.0, perim
 
 
+def _shape_descriptors(cnt: np.ndarray, px_w_m: float, px_h_m: float, area_km2: float, perim_km: float, mean_p: float) -> dict[str, Any]:
+    """Compute real geometric shape descriptors and a remote-sensing slick classification hint."""
+    compactness = (4.0 * math.pi * area_km2 / (perim_km * perim_km)) if perim_km > 1e-5 else 0.0
+    compactness = max(0.0, min(1.0, compactness))
+    rect = cv2.minAreaRect(cnt)
+    rw, rh = rect[1]
+    angle = float(rect[2])
+    # Convert box dims to km using local pixel resolution
+    d1 = max(rw * px_w_m, rh * px_h_m) / 1000.0
+    d2 = max(min(rw * px_w_m, rh * px_h_m) / 1000.0, 0.001)
+    elongation = d1 / d2
+
+    if rh > rw:
+        bearing = (angle + 90.0) % 180.0
+    else:
+        bearing = angle % 180.0
+
+    # Honest remote-sensing morphology hint (not proof of oil!)
+    if mean_p < HIGH_CONF_THRESHOLD:
+        shape_class = "Uncertain / Verify Look-alike"
+    elif elongation >= 5.0:
+        shape_class = "Linear Filament (Possible Bilge Wake)"
+    elif elongation >= 2.2:
+        shape_class = "Elongated Slick Plume"
+    elif compactness >= 0.45:
+        shape_class = "Compact Patch (Check Biogenic Film)"
+    else:
+        shape_class = "Irregular Spreading Slick"
+
+    return {
+        "elongation_ratio": round(elongation, 2),
+        "compactness": round(compactness, 3),
+        "major_axis_km": round(d1, 3),
+        "minor_axis_km": round(d2, 3),
+        "orientation_deg": round(bearing, 1),
+        "shape_class": shape_class,
+    }
+
+
 def _sliding_starts(length: int, tile: int, stride: int) -> list[int]:
     if length <= tile:
         return [0]
@@ -186,13 +225,16 @@ def run_tiled_unet(
     high_conf_area_km2 = 0.0
     uncertain_area_km2 = 0.0
 
+    px_w_m = 0.0
+    px_h_m = 0.0
     if bbox and len(bbox) == 4:
         west, south, east, north = [float(x) for x in bbox]
         mean_lat = (south + north) / 2.0
-        total_box_km2 = (
-            abs(east - west) * 111.32 * max(math.cos(math.radians(mean_lat)), 0.05)
-            * abs(north - south) * 111.32
-        )
+        width_km = abs(east - west) * 111.32 * max(math.cos(math.radians(mean_lat)), 0.05)
+        height_km = abs(north - south) * 111.32
+        px_w_m = (width_km * 1000.0) / max(orig_w, 1)
+        px_h_m = (height_km * 1000.0) / max(orig_h, 1)
+        total_box_km2 = width_km * height_km
         px_area_km2 = total_box_km2 / max(orig_w * orig_h, 1)
         high_conf_area_km2 = round(float(high_conf_mask.sum()) * px_area_km2, 4)
         uncertain_area_km2 = round(float(uncertain_mask.sum()) * px_area_km2, 4)
@@ -226,6 +268,7 @@ def run_tiled_unet(
             ring.append(ring[0])
             area_km2, perim_km = _approx_polygon_metrics(ring)
             c_lon, c_lat = _pixel_to_lonlat(cx, cy, orig_w, orig_h, bbox)
+            shape = _shape_descriptors(cnt, px_w_m, px_h_m, area_km2, perim_km, mean_p)
             total_area_km2 += area_km2
             total_perim_km += perim_km
             features.append({
@@ -240,6 +283,8 @@ def run_tiled_unet(
                     "centroid_lat": round(c_lat, 6),
                     "centroid_lon": round(c_lon, 6),
                     "pixel_area": int(cv2.contourArea(cnt)),
+                    "review_status": "pending",
+                    **shape,
                 },
                 "geometry": {
                     "type": "Polygon",
@@ -296,6 +341,7 @@ def run_tiled_unet(
         "positive_pixels": int(clean_mask.sum()),
         "high_conf_pixels": int(high_conf_mask.sum()),
         "uncertain_pixels": int(uncertain_mask.sum()),
+        "uncertainty_pct": round(100.0 * float(uncertain_mask.sum()) / max(int(high_conf_mask.sum() + uncertain_mask.sum()), 1), 1) if (high_conf_mask.any() or uncertain_mask.any()) else 0.0,
         "valid_pixels": int(valid_mask.sum()),
         "positive_fraction": round(float(clean_mask.sum()) / max(int(valid_mask.sum()), 1), 6),
         "mean_positive_probability": round(float(full_prob[clean_mask == 1].mean()), 4) if clean_mask.any() else 0.0,

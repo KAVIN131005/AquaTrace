@@ -2,14 +2,28 @@
 import {ref,onMounted,nextTick,computed} from 'vue'
 import {session,request} from '../session'
 import Icon from '../Icon.vue'
-const ready=ref(null),id=ref(null),chat=ref(null),chats=ref([]),historyOpen=ref(false)
+const ready=ref(null),id=ref(null),archiveId=ref(null),chat=ref(null),chats=ref([]),historyOpen=ref(false)
 const lines=ref([]),draft=ref(''),busy=ref(false),error=ref(''),thread=ref(null),input=ref(null)
+const liveArchives=computed(()=>(session.value?.archive||[]).filter(a=>a.kind==='Live Investigation'))
+const contextKey=computed({
+  get:()=>id.value!=null?'case:'+id.value:archiveId.value!=null?'live:'+archiveId.value:'',
+  set:(val)=>{
+    if(!val){id.value=null;archiveId.value=null}
+    else if(val.startsWith('case:')){id.value=Number(val.slice(5));archiveId.value=null}
+    else if(val.startsWith('live:')){archiveId.value=Number(val.slice(5));id.value=null}
+    fresh()
+  }
+})
 const prompts=[
-  ['gulf','Vessel ranking','How are vessels ranked against the estimated source?'],
-  ['layers','Spill drift','How do wind and currents affect the drift estimate?'],
-  ['file','Evidence review','What evidence should I verify before reporting a spill?']
+  ['gulf','Vessel ranking','Which vessels passed near the spill origin and why is the top vessel ranked first?'],
+  ['layers','Spill drift','What is the predicted spill direction and which coastal areas may be affected?'],
+  ['file','Evidence summary','Summarise all collected evidence, confidence, and uncertainty for this case.']
 ]
-const context=computed(()=>session.value.cases.find(c=>c.id===id.value))
+const context=computed(()=>
+  id.value!=null ? session.value.cases.find(c=>c.id===id.value)
+  : archiveId.value!=null ? {name:(liveArchives.value.find(a=>a.id===archiveId.value)?.title||'Live Investigation')}
+  : null
+)
 async function check(){
   ready.value=null
   error.value=''
@@ -75,7 +89,7 @@ async function send(){
   resize()
   bottom()
   try{
-    const result=await request('/assistant',{case_id:id.value,chat_id:chat.value,question:text})
+    const result=await request('/assistant',{case_id:id.value,archive_id:archiveId.value,chat_id:chat.value,question:text})
     chat.value=result.chat_id
     lines.value.push({role:'assistant',content:result.answer})
     await history().catch(()=>{error.value='Reply saved. Refresh to reload your chat list.'})
@@ -94,10 +108,19 @@ async function send(){
 <template>
   <section class="chat" @keydown.esc="historyOpen=false">
     <header>
-      <h1>Investigation Assistant</h1>
+      <h1>AI Investigation Assistant</h1>
+      <select v-model="contextKey" :disabled="busy" aria-label="Select investigation context" style="background:#071321;color:#f1f5f9;border:1px solid var(--rim-strong);border-radius:8px;padding:7px 10px;font-size:12.5px;max-width:260px">
+        <option value="">General Maritime Q&amp;A</option>
+        <optgroup v-if="liveArchives.length" label="Saved Live Investigations">
+          <option v-for="a in liveArchives" :key="'l'+a.id" :value="'live:'+a.id">Live · {{a.title}}</option>
+        </optgroup>
+        <optgroup v-if="session.cases?.length" label="Historical Gulf Cases">
+          <option v-for="c in session.cases" :key="'c'+c.id" :value="'case:'+c.id">#{{c.id}} · {{c.name}}</option>
+        </optgroup>
+      </select>
       <button v-if="ready===false" @click="check">Reconnect</button>
       <button :disabled="busy" :aria-expanded="historyOpen" @click="historyOpen=!historyOpen"><Icon name="history"/> History</button>
-      <button :disabled="busy" @click="id=null;fresh()"><span aria-hidden="true">＋</span> New chat</button>
+      <button :disabled="busy" @click="id=null;archiveId=null;fresh()"><span aria-hidden="true">＋</span> New chat</button>
     </header>
     <aside v-if="historyOpen">
       <strong>Saved chats</strong>

@@ -27,11 +27,57 @@
           {{ busy.scan ? 'Scanning view…' : 'Detect on View' }}
         </button>
 
-        <button class="pill-btn accent" :disabled="!canSaveCase || busy.save" @click="saveCaseAndPdf">
-          {{ busy.save ? 'Saving…' : 'Save PDF' }}
+        <button class="pill-btn accent" :disabled="!canSaveCase || busy.save" @click="showSaveModal = true">
+          <Icon name="file" />
+          {{ busy.save ? 'Saving…' : 'Verify & Save PDF' }}
         </button>
       </div>
     </header>
+
+    <!-- General User-Friendly Notice Dialog Box (NO HTTP error codes / technical jargon) -->
+    <div v-if="noticeDialog" class="modal-veil" @click.self="noticeDialog = null">
+      <div class="modal-card notice-modal" role="dialog" aria-modal="true">
+        <div class="modal-head">
+          <div style="display:flex;align-items:center;gap:9px">
+            <span class="notice-ico" :class="noticeDialog.tone">
+              <Icon :name="noticeDialog.tone === 'ok' ? 'check' : noticeDialog.tone === 'warn' ? 'shield' : 'radar'" style="width:18px;height:18px" />
+            </span>
+            <h2>{{ noticeDialog.title }}</h2>
+          </div>
+          <button class="modal-x" @click="noticeDialog = null" aria-label="Close dialog">×</button>
+        </div>
+        <p class="modal-sub" style="font-size:0.86rem;line-height:1.58;color:#cbd5e1">{{ noticeDialog.message }}</p>
+        <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:4px">
+          <button class="btn-full accent" style="width:auto;padding:8px 20px" @click="noticeDialog = null">Got it</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Officer Verification & Report Export Modal -->
+    <div v-if="showSaveModal" class="modal-veil" @click.self="showSaveModal = false">
+      <div class="modal-card">
+        <div class="modal-head">
+          <h2>Officer Verification &amp; Final Report</h2>
+          <button class="modal-x" @click="showSaveModal = false">×</button>
+        </div>
+        <p class="modal-sub">Generates a complete multi-page PDF with satellite imagery, U-Net confidence &amp; shape metrics, environmental data, drift ensemble, coastal impact, SAR dark targets, AIS attribution, and your verification sign-off.</p>
+        <label>Verification Status
+          <select v-model="verificationStatus">
+            <option>Pending Officer Review</option>
+            <option>Verified — Requires Follow-up</option>
+            <option>Accepted — Submitted for Action</option>
+            <option>Disputed — Possible Look-alike</option>
+          </select>
+        </label>
+        <label>Officer Comments &amp; Findings
+          <textarea v-model="officerComments" rows="4" maxlength="2000" placeholder="Enter verification remarks, uncertainties noted, or follow-up orders…"></textarea>
+        </label>
+        <div class="row2">
+          <button class="btn-sec" @click="showSaveModal = false">Cancel</button>
+          <button class="btn-full accent" :disabled="busy.save" @click="saveCaseAndPdf">{{ busy.save ? 'Generating PDF…' : 'Save & Generate PDF' }}</button>
+        </div>
+      </div>
+    </div>
 
     <!-- Full-Height Interactive Map Stage -->
     <div class="stage">
@@ -59,12 +105,12 @@
       <!-- Single Non-Overlapping Bottom HUD Bar -->
       <div class="bottom-hud">
         <div class="hud-group legend">
-          <span><i style="background:#facc15"></i>Oil spill</span>
-          <span><i style="background:#22d3ee"></i>Ship</span>
-          <span><i style="background:#a78bfa"></i>GFW</span>
-          <span><i style="background:#fb7185"></i>Forward</span>
-          <span><i style="background:#38bdf8"></i>Backward</span>
-          <span><i style="background:#ef4444"></i>Top ship</span>
+          <span><Icon name="droplet" style="width:12px;height:12px;color:#facc15" />Spill</span>
+          <span><Icon name="ship" style="width:12px;height:12px;color:#22d3ee" />AIS Ship</span>
+          <span><Icon name="radar" style="width:12px;height:12px;color:#f43f5e" />Dark SAR</span>
+          <span><Icon name="ship" style="width:12px;height:12px;color:#a78bfa" />GFW</span>
+          <span><Icon name="shield" style="width:12px;height:12px;color:#10b981" />Zone</span>
+          <span><Icon name="compass" style="width:12px;height:12px;color:#38bdf8" />Origin</span>
         </div>
 
         <!-- Animated Playback Controls (Backward · Play/Pause · Forward + Time Slider) -->
@@ -88,6 +134,36 @@
         </div>
       </div>
 
+      <!-- Map Top-Right Floating Loading Badge (NEVER looks blank during fetches!) -->
+      <div v-if="loadingFeeds || busy.scan || busy.full || busy.detect || busy.compare" class="map-loading-pill">
+        <span class="ot-spinner" style="color:#eab308"></span>
+        <span>{{ busy.full ? 'Running full analysis…' : busy.compare ? 'Comparing 2 Sentinel-1 dates…' : busy.detect ? 'Running U-Net detection…' : busy.scan ? 'Scanning map view…' : 'Loading live Sentinel-1 spills…' }}</span>
+      </div>
+
+      <!-- Draggable Floating Side Preview for Uploaded / Detected SAR Image -->
+      <div
+        v-if="sidePreviewOpen && (uploadPreviewUrl || detection)"
+        class="drag-preview"
+        :style="{ left: `${dragPos.x}px`, top: `${dragPos.y}px` }"
+      >
+        <div class="dp-bar" @pointerdown="startDrag">
+          <span>⋮⋮ SAR Side Preview</span>
+          <button @click="sidePreviewOpen = false" title="Close preview">×</button>
+        </div>
+        <div class="dp-body">
+          <div v-if="detection" class="img-pair">
+            <div><small class="dp-cap">SAR Input</small><img :src="detection.original_img_base64" alt="SAR" /></div>
+            <div><small class="dp-cap">U-Net Mask</small><img :src="detection.overlay_img_base64" alt="Mask" /></div>
+          </div>
+          <img v-else :src="uploadPreviewUrl" class="up-prev" style="max-height:220px" alt="Uploaded SAR" />
+          <div v-if="detection" class="dp-meta">
+            <span>{{ detection.slick_count }} slick(s)</span>
+            <span>{{ detection.area_km2 != null ? `${detection.area_km2.toFixed(2)} km²` : 'px only' }}</span>
+            <span>{{ (detection.mean_positive_probability * 100).toFixed(0) }}% conf</span>
+          </div>
+        </div>
+      </div>
+
       <!-- Collapsible Floating Left Rail -->
       <button v-if="!panelOpen" class="rail-reopen" @click="panelOpen = true" title="Open panel">›</button>
 
@@ -101,15 +177,11 @@
           <button class="rtab-close" @click="panelOpen = false" title="Collapse">‹</button>
         </div>
 
-        <!-- Inline Error Stack -->
-        <div v-if="apiErrors.length" class="err-box" role="alert">
-          <div v-for="(err, i) in apiErrors" :key="i" class="err-item">
-            <div class="err-top">
-              <b>{{ err.service }} / {{ err.stage }}</b>
-              <span>HTTP {{ err.statusCode }}</span>
-              <button @click="apiErrors.splice(i, 1)">×</button>
-            </div>
-            <p>{{ err.error }}</p>
+        <!-- Friendly Inline Notice Banner (NO HTTP codes or stack paths) -->
+        <div v-if="apiErrors.length" class="notice-banner">
+          <div v-for="(err, i) in apiErrors" :key="i" class="nb-item">
+            <span>{{ err.error }}</span>
+            <button @click="apiErrors.splice(i, 1)" aria-label="Dismiss">×</button>
           </div>
         </div>
 
@@ -128,35 +200,51 @@
             <div class="card-head">
               <span>Global Spills &amp; Dates</span>
               <div class="quick-rng">
-                <button class="mini-link" @click="setQuickRange(1)">Today</button>
-                <button class="mini-link" @click="setQuickRange(7)">7d</button>
-                <button class="mini-link" @click="setQuickRange(30)">30d</button>
+                <button :class="['mini-link', activeRange === 1 && 'rng-on']" :disabled="loadingFeeds" @click="setQuickRange(1)">Today</button>
+                <button :class="['mini-link', activeRange === 7 && 'rng-on']" :disabled="loadingFeeds" @click="setQuickRange(7)">7d</button>
+                <button :class="['mini-link', activeRange === 30 && 'rng-on']" :disabled="loadingFeeds" @click="setQuickRange(30)">30d</button>
               </div>
             </div>
             <div class="row2">
-              <input type="date" v-model="startDate" @change="loadGlobalFeeds" />
-              <input type="date" v-model="endDate" @change="loadGlobalFeeds" />
+              <input type="date" v-model="startDate" @change="activeRange = 0; loadGlobalFeeds()" />
+              <input type="date" v-model="endDate" @change="activeRange = 0; loadGlobalFeeds()" />
             </div>
-            <div class="slick-stat">
-              <b style="color:#facc15">{{ ceruleanTotal.toLocaleString() }}</b> global ({{ ceruleanShown }} shown) ·
-              <b>{{ savedSlickCount }}</b> saved
+            <div class="slick-stat" style="display:flex;align-items:center;gap:6px">
+              <span v-if="loadingFeeds" class="ot-spinner" style="color:#eab308"></span>
+              <span v-if="loadingFeeds" style="color:#cbd5e1">Loading live Sentinel-1 spills…</span>
+              <template v-else>
+                <b style="color:#eab308">{{ ceruleanTotal.toLocaleString() }}</b> global ({{ ceruleanShown }} shown) ·
+                <b>{{ savedSlickCount }}</b> saved
+              </template>
             </div>
             <div class="slick-stat">
               <span v-if="selectedBbox" :class="aoiMetrics && aoiMetrics.pxM > 1400 ? 'aoi-bad' : 'aoi-ok'">
                 {{ aoiMetrics ? `${aoiMetrics.wKm}×${aoiMetrics.hKm} km (${aoiMetrics.pxM} m/px)` : 'AOI ready' }}
               </span>
-              <span v-else class="aoi-hint">Click any yellow spill or draw region</span>
+              <span v-else class="aoi-hint">Click any oil droplet or mark coordinates below</span>
             </div>
             <p v-if="aoiMetrics && aoiMetrics.pxM > 1400" class="size-warn">
-              Too large for Sentinel-1 (max 1500 m/px). Draw a smaller shape.
+              Too large for Sentinel-1 (max 1500 m/px). Mark a smaller region.
             </p>
-            <div class="ll-grid">
-              <input type="number" step="0.01" v-model.number="manualBbox.west" placeholder="W lon" @change="applyManualBbox" />
-              <input type="number" step="0.01" v-model.number="manualBbox.south" placeholder="S lat" @change="applyManualBbox" />
-              <input type="number" step="0.01" v-model.number="manualBbox.east" placeholder="E lon" @change="applyManualBbox" />
-              <input type="number" step="0.01" v-model.number="manualBbox.north" placeholder="N lat" @change="applyManualBbox" />
+            <!-- Quick Pin by single Lat / Lon + Radius km -->
+            <div class="quick-pin-box">
+              <div class="qp-head">Quick Mark by Point</div>
+              <div class="qp-grid">
+                <label>Lat (°)<input type="number" step="0.01" v-model.number="quickPin.lat" placeholder="10.05" /></label>
+                <label>Lon (°)<input type="number" step="0.01" v-model.number="quickPin.lon" placeholder="75.12" /></label>
+                <label>Radius (km)<input type="number" min="5" max="150" v-model.number="quickPin.radiusKm" /></label>
+              </div>
+              <button class="btn-sec" style="width:100%" @click="markFromQuickPin">Go &amp; Mark Region</button>
+            </div>
+            <!-- Spacious 2×2 Labeled Bounding Box Grid (ZERO clipped digits!) -->
+            <div class="ll-grid-2x2">
+              <label>West Lon (°)<input type="number" step="0.01" v-model.number="manualBbox.west" placeholder="-92.50" @change="applyManualBbox" /></label>
+              <label>South Lat (°)<input type="number" step="0.01" v-model.number="manualBbox.south" placeholder="18.90" @change="applyManualBbox" /></label>
+              <label>East Lon (°)<input type="number" step="0.01" v-model.number="manualBbox.east" placeholder="-91.70" @change="applyManualBbox" /></label>
+              <label>North Lat (°)<input type="number" step="0.01" v-model.number="manualBbox.north" placeholder="19.60" @change="applyManualBbox" /></label>
             </div>
             <button v-if="selectedBbox" class="btn-full accent" :disabled="busy.full" @click="analyzeSelectedRegion">
+              <span v-if="busy.full" class="ot-spinner"></span>
               {{ busy.full ? 'Analyzing region…' : 'Analyze Marked Region' }}
             </button>
             <div v-if="pipelineSteps.length" class="step-strip">
@@ -201,7 +289,27 @@
             </div>
 
             <div v-if="scenes.length" class="card">
-              <div class="card-head"><span>Scenes ({{ scenes.length }})</span></div>
+              <div class="card-head">
+                <span>Scenes ({{ scenes.length }})</span>
+                <button
+                  v-if="s1Scenes.length >= 2"
+                  class="mini-act"
+                  :disabled="busy.compare || !compareA || !compareB || compareA === compareB"
+                  @click="runMultiEpochCompare"
+                >
+                  {{ busy.compare ? 'Comparing…' : 'Compare 2 Dates' }}
+                </button>
+              </div>
+              <div v-if="s1Scenes.length >= 2" class="row2">
+                <select v-model="compareA" aria-label="Earlier Sentinel-1 scene">
+                  <option value="">Date A…</option>
+                  <option v-for="sc in s1Scenes" :key="'a'+sc.id" :value="sc.datetime">{{ sc.datetime?.slice(0, 10) }} · {{ sc.platform }}</option>
+                </select>
+                <select v-model="compareB" aria-label="Later Sentinel-1 scene">
+                  <option value="">Date B…</option>
+                  <option v-for="sc in s1Scenes" :key="'b'+sc.id" :value="sc.datetime">{{ sc.datetime?.slice(0, 10) }} · {{ sc.platform }}</option>
+                </select>
+              </div>
               <div class="list-slim">
                 <div v-for="sc in scenes" :key="sc.id" class="list-row" :class="{ sel: selectedScene?.id === sc.id }">
                   <div>
@@ -213,22 +321,79 @@
               </div>
             </div>
 
+            <!-- Multi-Epoch Two-Date Pixel Diff Result (PDF Enhancement #1) -->
+            <div v-if="epochCompare" class="card">
+              <div class="card-head">
+                <span><Icon name="compare" style="width:13px;height:13px;color:#22d3ee" /> Multi-Epoch Diff</span>
+                <span class="tag mut">IoU {{ (epochCompare.change_metrics.persistence_iou * 100).toFixed(0) }}%</span>
+              </div>
+              <div class="metrics">
+                <div><small>Date A</small><b>{{ epochCompare.scene_a.area_km2 ?? 0 }} km²</b></div>
+                <div><small>Date B</small><b>{{ epochCompare.scene_b.area_km2 ?? 0 }} km²</b></div>
+                <div><small>Delta</small><b :style="{ color: epochCompare.change_metrics.area_delta_km2 > 0 ? '#fda4af' : '#6ee7b7' }">{{ epochCompare.change_metrics.area_delta_km2 > 0 ? '+' : '' }}{{ epochCompare.change_metrics.area_delta_km2 }} km²</b></div>
+                <div><small>Change</small><b>{{ epochCompare.change_metrics.area_change_pct != null ? `${epochCompare.change_metrics.area_change_pct}%` : '—' }}</b></div>
+              </div>
+              <img :src="epochCompare.diff_overlay_base64" class="opt-img" alt="Multi-epoch pixel diff" />
+              <div class="diff-legend">
+                <span><i style="background:#facc15"></i>Both</span>
+                <span><i style="background:#f43f5e"></i>New (B)</span>
+                <span><i style="background:#22d3ee"></i>Cleared (A)</span>
+              </div>
+              <p class="caveat-note">{{ epochCompare.change_metrics.summary }}</p>
+            </div>
+
             <div v-if="detection" class="card">
               <div class="card-head">
                 <span>Detection<template v-if="selectedScene"> · {{ selectedScene.datetime?.slice(0, 10) }}</template></span>
-                <span :class="['tag', detection.spill_detected ? 'red' : 'grn']">
-                  {{ detection.spill_detected ? `${detection.slick_count} slick(s)` : 'Clear' }}
-                </span>
+                <div style="display:flex;gap:5px;align-items:center">
+                  <button class="mini-act" @click="sidePreviewOpen = !sidePreviewOpen">{{ sidePreviewOpen ? 'Hide Side' : 'Pin Side' }}</button>
+                  <span :class="['tag', detection.spill_detected ? 'red' : 'grn']">
+                    {{ detection.spill_detected ? `${detection.slick_count} slick(s)` : 'Clear' }}
+                  </span>
+                </div>
+              </div>
+              <div v-if="detection.spill_detected" class="verdict-box hit">
+                <b>✓ Potential Oil Spill Detected</b>
+                <span>U-Net highlighted {{ detection.slick_count }} slick region(s){{ detection.area_km2 != null ? ` (${detection.area_km2.toFixed(2)} km²)` : '' }}. Review below before reporting.</span>
+              </div>
+              <div v-else class="verdict-box clear">
+                <b>○ No Oil Spill Detected by U-Net</b>
+                <span>This region does not match an oil-spill signature in the current radar image (it may be a calm-water look-alike, a different pass time, or fainter than threshold {{ threshold }}).</span>
               </div>
               <div class="metrics">
-                <div><small>Area</small><b>{{ detection.area_km2 != null ? `${detection.area_km2.toFixed(2)} km²` : 'px only' }}</b></div>
+                <div><small>Area (km² / ha)</small><b>{{ detection.area_km2 != null ? `${detection.area_km2.toFixed(2)} km²` : 'px only' }}</b><small v-if="detection.area_km2 != null" class="ha-sub">~{{ Math.round(detection.area_km2 * 100).toLocaleString() }} ha</small></div>
+                <div><small>Perimeter</small><b>{{ detection.perimeter_km != null ? `${detection.perimeter_km.toFixed(1)} km` : '—' }}</b></div>
                 <div><small>High-conf</small><b>{{ detection.high_conf_area_km2 != null ? `${detection.high_conf_area_km2.toFixed(2)} km²` : detection.high_conf_pixels }}</b></div>
                 <div><small>Uncertain</small><b>{{ detection.uncertain_area_km2 != null ? `${detection.uncertain_area_km2.toFixed(2)} km²` : detection.uncertain_pixels }}</b></div>
-                <div><small>Prob</small><b>{{ (detection.mean_positive_probability * 100).toFixed(0) }}%</b></div>
+              </div>
+              <div v-if="detection.centroid" class="origin-pill" style="display:flex;justify-content:space-between;align-items:center">
+                <span>Center: {{ detection.centroid.lat.toFixed(4) }}°, {{ detection.centroid.lon.toFixed(4) }}°</span>
+                <b>{{ (detection.mean_positive_probability * 100).toFixed(0) }}% conf</b>
+              </div>
+              <div v-if="detection.uncertainty_pct != null" class="conf-bar-wrap">
+                <div class="conf-bar-labels">
+                  <span>High-conf {{ (100 - detection.uncertainty_pct).toFixed(0) }}%</span>
+                  <span>Uncertain {{ detection.uncertainty_pct.toFixed(0) }}%</span>
+                </div>
+                <div class="conf-bar"><i :style="{ width: `${Math.max(0, 100 - detection.uncertainty_pct)}%` }"></i></div>
               </div>
               <div class="img-pair">
                 <img :src="detection.original_img_base64" alt="SAR" />
                 <img :src="detection.overlay_img_base64" alt="Mask" />
+              </div>
+              <div v-if="detection.geojson?.features?.length" class="slick-review-list">
+                <div class="mini-head">Detected Regions (Verify)</div>
+                <div v-for="ft in detection.geojson.features.slice(0, 6)" :key="ft.properties.slick_id" class="slick-rev-row">
+                  <div>
+                    <b>{{ ft.properties.slick_id }}</b> · {{ ft.properties.area_km2 }} km²
+                    <small>{{ ft.properties.shape_class || 'Candidate slick' }} · elong {{ ft.properties.elongation_ratio ?? '—' }} · {{ (ft.properties.mean_probability * 100).toFixed(0) }}%</small>
+                  </div>
+                  <div class="rev-btns">
+                    <button :class="['rv-btn', ft.properties.review_status === 'accepted' && 'ok']" @click="setSlickReview(ft.properties.slick_id, 'accepted')" title="Accept slick">✓</button>
+                    <button :class="['rv-btn', ft.properties.review_status === 'flagged' && 'warn']" @click="setSlickReview(ft.properties.slick_id, 'flagged')" title="Flag for verification">⚑</button>
+                    <button :class="['rv-btn', ft.properties.review_status === 'rejected' && 'bad']" @click="setSlickReview(ft.properties.slick_id, 'rejected')" title="Reject look-alike">×</button>
+                  </div>
+                </div>
               </div>
               <img v-if="opticalComparison" :src="opticalComparison.image_base64" class="opt-img" alt="Sentinel-2" />
             </div>
@@ -260,7 +425,18 @@
             <div v-if="detection" class="card">
               <div class="card-head">
                 <span>Upload Result</span>
-                <span :class="['tag', detection.spill_detected ? 'red' : 'grn']">{{ detection.slick_count }} slick(s)</span>
+                <div style="display:flex;gap:5px;align-items:center">
+                  <button class="mini-act" @click="sidePreviewOpen = !sidePreviewOpen">{{ sidePreviewOpen ? 'Hide Side' : 'Pin Side' }}</button>
+                  <span :class="['tag', detection.spill_detected ? 'red' : 'grn']">{{ detection.slick_count }} slick(s)</span>
+                </div>
+              </div>
+              <div v-if="detection.spill_detected" class="verdict-box hit">
+                <b>✓ Potential Oil Spill Detected</b>
+                <span>U-Net highlighted {{ detection.slick_count }} slick region(s){{ detection.area_km2 != null ? ` (${detection.area_km2.toFixed(2)} km²)` : '' }}. Review below before reporting.</span>
+              </div>
+              <div v-else class="verdict-box clear">
+                <b>○ No Oil Spill Detected by U-Net</b>
+                <span>This region does not match an oil-spill signature in the current radar image (it may be a calm-water look-alike, a different pass time, or fainter than threshold {{ threshold }}).</span>
               </div>
               <div class="metrics">
                 <div><small>Area</small><b>{{ detection.area_km2 != null ? `${detection.area_km2.toFixed(2)} km²` : 'px only' }}</b></div>
@@ -310,6 +486,57 @@
                 </div>
               </div>
             </div>
+            <!-- Dedicated AIS Anomaly Detection (Plain Language — No ML Jargon) -->
+            <div class="card">
+              <div class="card-head">
+                <span>AIS Anomaly Detection</span>
+                <span class="tag mut">Behaviour</span>
+              </div>
+              <button class="btn-pri" :disabled="busy.attr" @click="runAttribution(false)">
+                <span v-if="busy.attr" class="ot-spinner"></span>
+                {{ busy.attr ? 'Analysing behaviour…' : 'Analyse Vessel Behaviour' }}
+              </button>
+              <template v-if="attribution?.candidates?.length">
+                <div class="slick-stat">
+                  <b>{{ anomalousVessels.length }}</b> unusual pattern(s) flagged out of <b>{{ attribution.candidate_count }}</b> vessel(s)
+                </div>
+                <div class="list-slim">
+                  <div
+                    v-for="v in anomalousVessels.slice(0, 12)"
+                    :key="`an-${v.rank}-${v.mmsi}`"
+                    :class="['cand', highlightedShipKey === `${v.rank}-${v.mmsi}` && 'cand-active']"
+                    @click="highlightCandidate(v)"
+                  >
+                    <div class="cand-h">
+                      <b>{{ v.name }}</b>
+                      <span class="score" :style="{ background: v.scores.anomaly >= 65 ? '#b91c1c' : '#b45309' }">{{ Math.round(v.scores.anomaly) }}</span>
+                    </div>
+                    <small>MMSI {{ v.mmsi || '—' }} · {{ v.distance_km }} km · {{ (v.evidence_reasons || [])[0] || v.event_type }}</small>
+                  </div>
+                </div>
+                <p class="caveat-note">These are investigation indicators (loitering, speed drop, AIS gap, or unusual track), not proof of illegal activity.</p>
+              </template>
+            </div>
+            <!-- Enhancement #4: Satellite SAR Vessel Detection & AIS Cross-Verification -->
+            <div class="card">
+              <div class="card-head">
+                <span>SAR Dark-Vessel Check</span>
+                <span class="tag mut">2D-CFAR</span>
+              </div>
+              <button class="btn-pri" :disabled="busy.sarVessels" @click="runSarVesselCheck">
+                {{ busy.sarVessels ? 'Scanning SAR targets…' : 'Cross-Verify SAR vs AIS' }}
+              </button>
+              <template v-if="sarVessels">
+                <div class="metrics">
+                  <div><small>Targets</small><b>{{ sarVessels.total_targets }}</b></div>
+                  <div><small>Matched AIS</small><b style="color:#6ee7b7">{{ sarVessels.matched_count }}</b></div>
+                  <div><small>Unmatched</small><b style="color:#fda4af">{{ sarVessels.unmatched_count }}</b></div>
+                  <div><small>Radius</small><b>{{ sarVessels.match_radius_km }} km</b></div>
+                </div>
+                <img v-if="sarVessels.overlay_img_base64" :src="sarVessels.overlay_img_base64" class="opt-img" alt="SAR CFAR targets" />
+                <p class="caveat-note">{{ sarVessels.caveat }}</p>
+              </template>
+            </div>
           </template>
 
           <!-- TAB: DRIFT -->
@@ -335,7 +562,31 @@
               </div>
             </div>
             <div v-if="driftSim" class="card">
-              <div class="card-head"><span>Milestones</span><button class="mini-act" @click="togglePlay">{{ playing ? 'Pause' : 'Animate' }}</button></div>
+              <div class="card-head">
+                <span>Oil Spill Drift ({{ driftSim.nominal_distance_km ?? 0 }} km · {{ driftSim.nominal_bearing_deg ?? 0 }}°)</span>
+                <button class="mini-act" @click="togglePlay">{{ playing ? 'Pause' : 'Play' }}</button>
+              </div>
+              <!-- Backward / Forward / Both Toggle Cards (PDF Screen 8 & 9) -->
+              <div class="drift-mode-grid">
+                <button :class="['dm-btn', driftMode === 'backward' && 'active bwd']" @click="setDriftMode('backward')">
+                  <b>◀ Backward</b>
+                  <small>Origin (-{{ driftSim.backward_hours }}h)</small>
+                </button>
+                <button :class="['dm-btn', driftMode === 'both' && 'active']" @click="setDriftMode('both')">
+                  <b>Both</b>
+                  <small>Full plume</small>
+                </button>
+                <button :class="['dm-btn', driftMode === 'forward' && 'active fwd']" @click="setDriftMode('forward')">
+                  <b>Forward ▶</b>
+                  <small>Forecast (+{{ driftSim.forward_hours }}h)</small>
+                </button>
+              </div>
+              <!-- Rainbow wind_drift_factor Color Scale Legend -->
+              <div class="wdf-legend">
+                <div class="wdf-bar"></div>
+                <div class="wdf-ticks"><span>0.015</span><span>0.025</span><span>0.035</span><span>0.045</span><span>0.055</span></div>
+                <small>wind_drift_factor · {{ driftSim.particle_count || 80 }} simulated oil particles</small>
+              </div>
               <div v-if="driftSim.estimated_origin" class="origin-pill">
                 Origin (-{{ driftSim.backward_hours }}h): {{ driftSim.estimated_origin.lat.toFixed(3) }}°, {{ driftSim.estimated_origin.lon.toFixed(3) }}°
               </div>
@@ -344,6 +595,43 @@
                 <span>{{ pt.lat.toFixed(3) }}°, {{ pt.lon.toFixed(3) }}°</span>
                 <small>{{ pt.wind_speed_ms }} m/s</small>
               </div>
+              <div v-if="driftSim.scenario_summaries?.length" class="scen-mini">
+                <div class="mini-head">Ensemble Spread (5 Scenarios)</div>
+                <div v-for="sc in driftSim.scenario_summaries" :key="sc.id" class="hz-row">
+                  <span>{{ sc.label }}</span>
+                  <small>{{ sc.distance_km }} km · {{ sc.bearing_deg }}°</small>
+                </div>
+              </div>
+            </div>
+            <!-- Enhancement #6: Environmental Impact Assessment -->
+            <div class="card">
+              <div class="card-head">
+                <span>Coastal &amp; MPA Impact</span>
+                <span v-if="impactData" :class="['tag', ['critical','high'].includes(impactData.overall_risk) ? 'red' : 'grn']">{{ impactData.overall_risk.toUpperCase() }}</span>
+              </div>
+              <button class="btn-pri" :disabled="busy.impact" @click="runImpactAssessment">
+                {{ busy.impact ? 'Checking sensitive zones…' : 'Assess Coastal Impact' }}
+              </button>
+              <template v-if="impactData">
+                <div class="metrics">
+                  <div><small>Zones</small><b>{{ impactData.total_sensitive_zones }}</b></div>
+                  <div><small>Protected</small><b>{{ impactData.protected_area_count }}</b></div>
+                  <div><small>Fishing</small><b>{{ impactData.fishing_zone_count }}</b></div>
+                  <div><small>High Risk</small><b :style="{ color: impactData.high_risk_zones ? '#fda4af' : '#6ee7b7' }">{{ impactData.high_risk_zones }}</b></div>
+                </div>
+                <div v-if="impactData.zones?.length" class="list-slim">
+                  <div v-for="z in impactData.zones.slice(0, 8)" :key="z.id" class="list-row click" @click="flyTo(z.lon, z.lat)">
+                    <div>
+                      <b>{{ z.name }}</b>
+                      <small>{{ z.category }} · {{ z.distance_km }} km {{ z.direction }}</small>
+                    </div>
+                    <span :class="['tag', ['critical','high'].includes(z.risk_level) ? 'red' : 'mut']">
+                      {{ z.estimated_approach_hours != null ? `~${z.estimated_approach_hours}h` : z.risk_level }}
+                    </span>
+                  </div>
+                </div>
+                <p v-else class="caveat-note">No mapped protected/coastal features within {{ impactData.search_radius_km }} km (open ocean).</p>
+              </template>
             </div>
           </template>
 
@@ -366,7 +654,7 @@
               </div>
             </div>
             <div v-if="attribution" class="card">
-              <div class="card-head"><span>Candidates ({{ attribution.candidate_count }})</span><span class="tag mut">{{ attribution.model }}</span></div>
+              <div class="card-head"><span>Candidates ({{ attribution.candidate_count }})</span><span class="tag mut">{{ formatModelName(attribution.model) }}</span></div>
               <div class="list-slim tall">
                 <div
                   v-for="c in attribution.candidates.slice(0, 20)"
@@ -376,6 +664,34 @@
                 >
                   <div class="cand-h"><b>#{{ c.rank }} {{ c.name }}</b><span class="score">{{ c.scores.combined }}</span></div>
                   <small>MMSI {{ c.mmsi || '—' }} · {{ c.distance_km }} km · {{ c.event_type }}</small>
+                  <div v-if="highlightedShipKey === `${c.rank}-${c.mmsi}`" class="cand-detail">
+                    <div class="cand-parts">
+                      <span>Prox {{ c.scores.proximity }}</span>
+                      <span>Temp {{ c.scores.temporal }}</span>
+                      <span>Traj {{ c.scores.trajectory }}</span>
+                      <span>Anom {{ c.scores.anomaly }}</span>
+                    </div>
+                    <ul class="cand-reasons">
+                      <li v-for="(r, ri) in (c.evidence_reasons || [])" :key="ri">{{ r }}</li>
+                    </ul>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Screen 12: Chronological Evidence Timeline -->
+            <div v-if="evidenceTimeline.length" class="card">
+              <div class="card-head">
+                <span><Icon name="history" style="width:13px;height:13px;color:#2dd4bf" /> Evidence Timeline</span>
+                <span class="tag mut">{{ evidenceTimeline.length }} events</span>
+              </div>
+              <div class="ev-timeline">
+                <div v-for="(ev, idx) in evidenceTimeline" :key="idx" class="ev-step">
+                  <span class="ev-ico" :style="{ color: ev.color }"><Icon :name="ev.icon" style="width:13px;height:13px" /></span>
+                  <div>
+                    <b>{{ ev.title }}</b>
+                    <small>{{ ev.detail }}</small>
+                  </div>
                 </div>
               </div>
             </div>
@@ -391,6 +707,8 @@ import { ref, computed, onMounted, onUnmounted } from 'vue'
 import * as maplibregl from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import { realtimeApi, RealtimeError } from '../realtimeApi'
+import { registerMapIcons } from '../mapIcons'
+import Icon from '../Icon.vue'
 
 if (typeof maplibregl.setWorkerUrl === 'function') {
   maplibregl.setWorkerUrl('/maplibre-gl-worker.js')
@@ -420,8 +738,129 @@ const busy = ref({
   scan: false, search: false, detect: false, upload: false,
   vessels: false, env: false, drift: false, gfwSearch: false,
   gfwEvents: false, attr: false, save: false, full: false,
+  sarVessels: false, impact: false, compare: false,
 })
 const pipelineSteps = ref([])
+const sarVessels = ref(null)
+const impactData = ref(null)
+const epochCompare = ref(null)
+const compareA = ref('')
+const compareB = ref('')
+const s1Scenes = computed(() => scenes.value.filter((s) => s.collection === 'sentinel-1-grd'))
+const showSaveModal = ref(false)
+const verificationStatus = ref('Pending Officer Review')
+const officerComments = ref('')
+const formatModelName = (m) => (!m || /isolation|heuristic/i.test(m) ? 'Behaviour Analysis' : m)
+const driftMode = ref('both')
+const anomalousVessels = computed(() => {
+  const cands = attribution.value?.candidates || []
+  const flagged = cands.filter((c) => (c.scores?.anomaly || 0) >= 40 || c.loiter_indicator || (c.behaviour_profile?.deviations?.length))
+  return flagged.length ? flagged : cands
+})
+
+function setDriftMode(mode) {
+  driftMode.value = mode
+  if (driftSim.value) {
+    applyDriftModeFilter()
+    if (mode === 'backward' && animHour.value >= 0) animHour.value = -Math.min(12, backwardHours.value)
+    else if (mode === 'forward' && animHour.value < 0) animHour.value = Math.min(12, forwardHours.value)
+    updateAnimationFrame()
+  }
+}
+
+function applyDriftModeFilter() {
+  if (!map || !driftSim.value?.geojson) return
+  const m = driftMode.value
+  const features = (driftSim.value.geojson.features || []).filter((f) => {
+    const k = f.properties?.kind || ''
+    if (m === 'forward') return k.includes('forward')
+    if (m === 'backward') return k.includes('backward')
+    return true
+  })
+  map.getSource('drift')?.setData({ type: 'FeatureCollection', features })
+}
+
+const loadingFeeds = ref(false)
+const activeRange = ref(30)
+const quickPin = ref({ lat: null, lon: null, radiusKm: 35 })
+
+// Draggable Side Preview state
+const sidePreviewOpen = ref(false)
+const dragPos = ref({ x: 356, y: 66 })
+let dragging = false
+let dragOffset = { x: 0, y: 0 }
+function startDrag(e) {
+  dragging = true
+  dragOffset = { x: e.clientX - dragPos.value.x, y: e.clientY - dragPos.value.y }
+  window.addEventListener('pointermove', onDrag)
+  window.addEventListener('pointerup', stopDrag)
+}
+function onDrag(e) {
+  if (!dragging) return
+  dragPos.value = { x: Math.max(8, e.clientX - dragOffset.x), y: Math.max(8, e.clientY - dragOffset.y) }
+}
+function stopDrag() {
+  dragging = false
+  window.removeEventListener('pointermove', onDrag)
+  window.removeEventListener('pointerup', stopDrag)
+}
+
+function markFromQuickPin() {
+  const { lat, lon, radiusKm } = quickPin.value
+  if (lat == null || lon == null || Number.isNaN(lat) || Number.isNaN(lon)) {
+    pushError(new Error('Enter both Latitude and Longitude to mark a region.'))
+    return
+  }
+  const r = Math.max(5, Math.min(Number(radiusKm) || 35, 150))
+  const dLat = r / 111.32
+  const dLon = r / (111.32 * Math.max(Math.cos((lat * Math.PI) / 180), 0.1))
+  const bbox = [
+    Math.max(-180, Number((lon - dLon).toFixed(4))),
+    Math.max(-85, Number((lat - dLat).toFixed(4))),
+    Math.min(180, Number((lon + dLon).toFixed(4))),
+    Math.min(85, Number((lat + dLat).toFixed(4))),
+  ]
+  setSelectedBbox(bbox, true)
+}
+
+// Exact 13-step workflow tracker matching OCEAN TRACE PDF pages 1 & 15
+const pdfWorkflowSteps = computed(() => [
+  { n: '01', short: 'Auth', title: 'Login & role verification', done: true, tab: null },
+  { n: '02', short: 'Dash', title: 'Dashboard overview', done: true, tab: null },
+  { n: '03', short: 'AOI', title: 'Mark Area of Interest', done: Boolean(selectedBbox.value), active: !selectedBbox.value, tab: 'detect' },
+  { n: '04', short: 'Sat', title: 'Select / search Sentinel-1 imagery', done: Boolean(scenes.value.length || uploadFile.value || detection.value), tab: 'detect' },
+  { n: '05', short: 'U-Net', title: 'AI Oil Spill Detection', done: Boolean(detection.value), tab: 'detect' },
+  { n: '06', short: 'Shape', title: 'Spill analysis & confidence', done: Boolean(detection.value?.geojson?.features?.length || detection.value?.positive_pixels != null), tab: 'detect' },
+  { n: '07', short: 'Env', title: 'Wind, waves & currents', done: Boolean(envData.value), tab: 'drift' },
+  { n: '08', short: 'Drift', title: 'Backward & forward trajectory', done: Boolean(driftSim.value), tab: 'drift' },
+  { n: '09', short: 'AIS', title: 'Historical & live AIS tracking', done: Boolean(liveVesselsList.value.length || gfwEvents.value.length), tab: 'ais' },
+  { n: '10', short: 'Anom', title: 'Behaviour analysis & SAR dark vessels', done: Boolean(attribution.value || sarVessels.value), tab: 'ais' },
+  { n: '11', short: 'Rank', title: 'Vessel attribution & evidence', done: Boolean(attribution.value?.candidates?.length), tab: 'rank' },
+  { n: '12', short: 'Review', title: 'Interactive map & evidence timeline', done: Boolean(impactData.value || canSaveCase.value), tab: 'rank' },
+  { n: '13', short: 'PDF', title: 'Officer verification & final report', done: Boolean(savedCase.value), action: 'save' },
+])
+
+function jumpWorkflowStep(st) {
+  if (st.action === 'save') { if (canSaveCase.value) showSaveModal.value = true; return }
+  if (st.tab) { panelOpen.value = true; tab.value = st.tab }
+}
+
+const evidenceTimeline = computed(() => {
+  const list = []
+  if (selectedScene.value?.datetime) list.push({ icon: 'satellite', color: '#38bdf8', title: 'Satellite Pass Acquired', detail: `${selectedScene.value.datetime.slice(0, 16).replace('T', ' ')} UTC · ${selectedScene.value.platform || 'Sentinel-1'}` })
+  if (detection.value) list.push({ icon: 'droplet', color: '#facc15', title: detection.value.spill_detected ? `${detection.value.slick_count} Potential Slick(s) Detected` : 'No Slick Detected', detail: `${detection.value.area_km2 != null ? detection.value.area_km2.toFixed(2) + ' km² · ' : ''}Uncertainty ${detection.value.uncertainty_pct ?? 0}%` })
+  if (epochCompare.value) list.push({ icon: 'compare', color: '#22d3ee', title: 'Multi-Epoch Comparison', detail: epochCompare.value.change_metrics.summary })
+  if (envData.value) list.push({ icon: 'waves', color: '#2dd4bf', title: 'Environmental Forcing Loaded', detail: `Wind ${envWindSummary.value} · Wave ${envWaveSummary.value} · Current ${envCmemsSummary.value}` })
+  if (driftSim.value) list.push({ icon: 'compass', color: '#fb7185', title: 'Drift Ensemble Simulated', detail: `${driftSim.value.nominal_distance_km ?? 0} km @ ${driftSim.value.nominal_bearing_deg ?? 0}° (${driftSim.value.forward_scenarios?.length || 5} scenarios)` })
+  if (impactData.value) list.push({ icon: 'shield', color: ['critical', 'high'].includes(impactData.value.overall_risk) ? '#f43f5e' : '#10b981', title: `Coastal Impact: ${impactData.value.overall_risk.toUpperCase()}`, detail: `${impactData.value.total_sensitive_zones} zone(s) checked · ${impactData.value.protected_area_count} protected` })
+  if (sarVessels.value) list.push({ icon: 'radar', color: sarVessels.value.unmatched_count ? '#f43f5e' : '#10b981', title: 'SAR vs AIS Cross-Check', detail: `${sarVessels.value.matched_count} matched · ${sarVessels.value.unmatched_count} unmatched radar target(s)` })
+  if (attribution.value?.candidates?.length) {
+    const t = attribution.value.candidates[0]
+    list.push({ icon: 'ship', color: '#fb7185', title: `Top Candidate: ${t.name}`, detail: `Score ${t.scores.combined}/100 · MMSI ${t.mmsi || 'N/A'} · ${t.distance_km} km` })
+  }
+  if (savedCase.value) list.push({ icon: 'check', color: '#10b981', title: `Report Saved (${savedCase.value.case_id})`, detail: verificationStatus.value })
+  return list
+})
 
 // Dates & Saved Detections
 const today = new Date()
@@ -488,7 +927,7 @@ const gfwEvents = ref([])
 const attribution = ref(null)
 const highlightedShipKey = ref(null)
 
-const canSaveCase = computed(() => Boolean(detection.value || envData.value || driftSim.value || attribution.value))
+const canSaveCase = computed(() => Boolean(detection.value || envData.value || driftSim.value || attribution.value || sarVessels.value || impactData.value))
 const targetCoords = computed(() => {
   if (detection.value?.centroid) return detection.value.centroid
   if (selectedBbox.value) {
@@ -543,38 +982,70 @@ function shortLabel(k) {
     sentinel_hub: 'Sentinel Hub', openwaters_ais: 'OpenWaters',
     global_fishing_watch: 'GFW', copernicus_marine: 'CMEMS',
     open_meteo: 'Open-Meteo', nasa_gibs: 'NASA GIBS',
+    smtp_email: 'Email Alerts',
   }[k] || k
 }
 
 function setQuickRange(days) {
+  activeRange.value = days
   startDate.value = fmt(new Date(Date.now() - Math.max(days - 1, 0) * 86400 * 1000))
   endDate.value = fmt(new Date())
   loadGlobalFeeds()
 }
 
-function loadGlobalFeeds() {
-  loadSavedSlicks()
-  loadCeruleanGlobal()
+async function loadGlobalFeeds() {
+  loadingFeeds.value = true
+  try {
+    await Promise.all([loadSavedSlicks(), loadCeruleanGlobal()])
+  } finally {
+    loadingFeeds.value = false
+  }
 }
 
-function pushError(err) {
-  const item = err instanceof RealtimeError
-    ? { service: err.service, stage: err.stage, statusCode: err.statusCode, error: err.message }
-    : { service: 'client', stage: 'error', statusCode: 'ERR', error: err?.message || String(err) }
-  apiErrors.value.unshift(item)
-  if (err?.errors?.length) {
-    for (const e of err.errors) {
-      apiErrors.value.unshift({ service: e.service, stage: e.stage, statusCode: e.status_code, error: e.error })
-    }
+const noticeDialog = ref(null)
+function showNotice(title, message, tone = 'info') {
+  noticeDialog.value = { title, message, tone }
+}
+function friendlyText(raw) {
+  const s = String(raw || '').trim()
+  if (!s) return 'Unable to complete this action right now. Please try again.'
+  if (/getaddrinfo|internet|network|fetch failed|timed out|timeout/i.test(s)) {
+    return 'Connection issue detected. Please check your internet connection and try again.'
   }
-  if (apiErrors.value.length > 5) apiErrors.value.length = 5
+  if (/valid backscatter|no satellite|no sentinel/i.test(s)) {
+    return 'No satellite radar image covers this area and date range. Try expanding the dates or selecting an open-ocean location.'
+  }
+  if (/ocean current|fall on land|outside dataset/i.test(s)) {
+    return 'No ocean current data is available at this location. Make sure the marked point is over open ocean (not on land).'
+  }
+  if (/too small/i.test(s)) {
+    return 'The marked region is too small. Please draw a slightly wider ocean box.'
+  }
+  return s.replace(/HTTP\s*\d{3}:?\s*/gi, '').replace(/\b(copernicus_marine|drift_engine|sentinel_hub|sar_vessel_detector|open_meteo|openwaters_ais|global_fishing_watch)\s*\/?\s*\w*:?\s*/gi, '')
+}
+function pushError(err, popup = true) {
+  const rawMsg = err?.message || err?.error || String(err)
+  const cleanMsg = friendlyText(rawMsg)
+  if (popup) {
+    const title = /connection|internet|network/i.test(cleanMsg) ? 'Connection Issue'
+      : /ocean current|land/i.test(cleanMsg) ? 'No Ocean Data Found'
+      : /satellite|radar/i.test(cleanMsg) ? 'No Satellite Coverage'
+      : /spill/i.test(cleanMsg) ? 'No Oil Spill Detected'
+      : 'Notice'
+    showNotice(title, cleanMsg, /connection|internet/i.test(cleanMsg) ? 'warn' : 'info')
+  }
+  apiErrors.value.unshift({ error: cleanMsg })
+  if (apiErrors.value.length > 3) apiErrors.value.length = 3
 }
 function pushNestedErrors(list) {
-  if (!Array.isArray(list)) return
+  if (!Array.isArray(list) || !list.length) return
   for (const e of list) {
-    apiErrors.value.unshift({ service: e.service, stage: e.stage, statusCode: e.status_code, error: e.error })
+    const msg = friendlyText(typeof e === 'string' ? e : (e?.error || e?.message || ''))
+    if (msg && !apiErrors.value.some((x) => x.error === msg)) {
+      apiErrors.value.unshift({ error: msg })
+    }
   }
-  if (apiErrors.value.length > 5) apiErrors.value.length = 5
+  if (apiErrors.value.length > 3) apiErrors.value.length = 3
 }
 
 async function loadHealth() {
@@ -649,18 +1120,21 @@ function setSelectedBbox(bbox, fly = false) {
 function updateDrawPreview() {
   if (!map?.getSource('draw-aoi')) return
   const features = []
-  if (selectedGeometry.value) features.push({ type: 'Feature', properties: { kind: 'final' }, geometry: selectedGeometry.value })
+  const tooLarge = Boolean(aoiMetrics.value && aoiMetrics.value.pxM > 1400)
+  const drawTooLarge = Boolean(liveDrawMetrics.value && liveDrawMetrics.value.pxM > 1400)
+  const verdict = detection.value ? (detection.value.spill_detected ? 'spill' : 'clear') : null
+  if (selectedGeometry.value) features.push({ type: 'Feature', properties: { kind: 'final', tooLarge, verdict }, geometry: selectedGeometry.value })
   if (drawMode.value === 'polygon' && polyPts.value.length) {
     const lineCoords = cursorLngLat.value ? [...polyPts.value, cursorLngLat.value] : [...polyPts.value]
-    if (lineCoords.length >= 2) features.push({ type: 'Feature', properties: { kind: 'preview' }, geometry: { type: 'LineString', coordinates: lineCoords } })
-    if (polyPts.value.length >= 3) features.push({ type: 'Feature', properties: { kind: 'preview' }, geometry: { type: 'Polygon', coordinates: [[...polyPts.value, polyPts.value[0]]] } })
+    if (lineCoords.length >= 2) features.push({ type: 'Feature', properties: { kind: 'preview', tooLarge: drawTooLarge }, geometry: { type: 'LineString', coordinates: lineCoords } })
+    if (polyPts.value.length >= 3) features.push({ type: 'Feature', properties: { kind: 'preview', tooLarge: drawTooLarge }, geometry: { type: 'Polygon', coordinates: [[...polyPts.value, polyPts.value[0]]] } })
     for (const pt of polyPts.value) features.push({ type: 'Feature', properties: { kind: 'vertex' }, geometry: { type: 'Point', coordinates: pt } })
   }
   if (drawMode.value === 'rect' && rectStart.value && cursorLngLat.value) {
     const [x1, y1] = rectStart.value
     const [x2, y2] = cursorLngLat.value
     const w = Math.min(x1, x2), e = Math.max(x1, x2), s = Math.min(y1, y2), n = Math.max(y1, y2)
-    features.push({ type: 'Feature', properties: { kind: 'preview' }, geometry: { type: 'Polygon', coordinates: [[[w, s], [e, s], [e, n], [w, n], [w, s]]] } })
+    features.push({ type: 'Feature', properties: { kind: 'preview', tooLarge: drawTooLarge }, geometry: { type: 'Polygon', coordinates: [[[w, s], [e, s], [e, n], [w, n], [w, s]]] } })
   }
   map.getSource('draw-aoi').setData({ type: 'FeatureCollection', features })
 }
@@ -710,13 +1184,16 @@ function clearAll() {
   apiErrors.value = []
   liveVesselsMap.value = new Map()
   vesselTrails.clear()
-  gfwEvents.value = []
+  map.getSource('gfw-events')?.setData({ type: 'FeatureCollection', features: [] })
+  sarVessels.value = null
+  impactData.value = null
+  epochCompare.value = null
   if (!map) return
   if (map.getLayer('sar-img-layer')) map.removeLayer('sar-img-layer')
   if (map.getSource('sar-img')) map.removeSource('sar-img')
   if (map.getLayer('mask-overlay-layer')) map.removeLayer('mask-overlay-layer')
   if (map.getSource('mask-overlay')) map.removeSource('mask-overlay')
-  for (const id of ['draw-aoi', 'slicks', 'viewport-slicks', 'drift', 'drift-pts', 'anim-slick', 'origin-zone', 'vessels', 'vessel-trails', 'gfw-events', 'highlight-ship', 'highlight-link']) {
+  for (const id of ['draw-aoi', 'slicks', 'viewport-slicks', 'drift', 'drift-pts', 'drift-plume-hull', 'drift-cloud', 'anim-slick', 'origin-zone', 'vessels', 'vessel-trails', 'gfw-events', 'highlight-ship', 'highlight-link', 'sar-vessels', 'impact-zones']) {
     map.getSource(id)?.setData({ type: 'FeatureCollection', features: [] })
   }
 }
@@ -744,20 +1221,19 @@ function initMap() {
     zoom: 2.3,
   })
 
-  map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-left')
+  // Move zoom controls cleanly to bottom-right ABOVE the bottom HUD bar so they NEVER overlap the panel reopen button!
+  map.addControl(new maplibregl.NavigationControl({ showCompass: true }), 'bottom-right')
 
   map.on('load', () => {
-    map.addImage('ship-hull', createShipHullIcon())
+    registerMapIcons(map)
 
-    // Saved live detections
+    // Saved live detections — glowing cyan oil-droplet icons (no plain dots)
     map.addSource('saved-slicks', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } })
-    map.addLayer({ id: 'saved-slicks-glow', type: 'circle', source: 'saved-slicks', paint: { 'circle-radius': 11, 'circle-color': '#22d3ee', 'circle-opacity': 0.25 } })
-    map.addLayer({ id: 'saved-slicks-dot', type: 'circle', source: 'saved-slicks', paint: { 'circle-radius': 5.5, 'circle-color': '#22d3ee', 'circle-stroke-color': '#083344', 'circle-stroke-width': 1.4 } })
+    map.addLayer({ id: 'saved-slicks-dot', type: 'symbol', source: 'saved-slicks', layout: { 'icon-image': 'oil-drop-saved', 'icon-size': 0.56, 'icon-allow-overlap': true } })
 
-    // Live SkyTruth Cerulean GLOBAL Sentinel-1 oil spills (yellow dots across entire planet!)
+    // Live SkyTruth Cerulean GLOBAL Sentinel-1 oil spills — golden oil-droplet icons
     map.addSource('cerulean-slicks', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } })
-    map.addLayer({ id: 'cerulean-glow', type: 'circle', source: 'cerulean-slicks', paint: { 'circle-radius': 8, 'circle-color': '#facc15', 'circle-opacity': 0.24 } })
-    map.addLayer({ id: 'cerulean-dot', type: 'circle', source: 'cerulean-slicks', paint: { 'circle-radius': 4, 'circle-color': '#facc15', 'circle-stroke-color': '#713f12', 'circle-stroke-width': 0.9 } })
+    map.addLayer({ id: 'cerulean-dot', type: 'symbol', source: 'cerulean-slicks', layout: { 'icon-image': 'oil-drop', 'icon-size': 0.42, 'icon-allow-overlap': true } })
 
     // Viewport scan slicks (any region, any date range)
     map.addSource('viewport-slicks', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } })
@@ -769,33 +1245,83 @@ function initMap() {
     map.addLayer({ id: 'slicks-fill', type: 'fill', source: 'slicks', paint: { 'fill-color': ['match', ['get', 'confidence_label'], 'high', '#facc15', '#f59e0b'], 'fill-opacity': 0.52 } })
     map.addLayer({ id: 'slicks-line', type: 'line', source: 'slicks', paint: { 'line-color': '#ef4444', 'line-width': 2 } })
 
-    // Drift origin zone & forward/backward lines
+    // Drift origin zone & forward/backward lines + spread envelope
     map.addSource('origin-zone', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } })
-    map.addLayer({ id: 'origin-zone-fill', type: 'fill', source: 'origin-zone', paint: { 'fill-color': '#38bdf8', 'fill-opacity': 0.22 } })
+    map.addLayer({ id: 'origin-zone-fill', type: 'fill', source: 'origin-zone', paint: { 'fill-color': '#38bdf8', 'fill-opacity': 0.2 } })
     map.addLayer({ id: 'origin-zone-line', type: 'line', source: 'origin-zone', paint: { 'line-color': '#38bdf8', 'line-width': 1.6, 'line-dasharray': [2, 2] } })
 
     map.addSource('drift', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } })
     map.addLayer({
+      id: 'drift-spread', type: 'fill', source: 'drift',
+      filter: ['==', ['geometry-type'], 'Polygon'],
+      paint: { 'fill-color': ['match', ['get', 'kind'], 'spread_forward', '#fb7185', '#38bdf8'], 'fill-opacity': 0.14 },
+    })
+    map.addLayer({
+      id: 'drift-particles-lines', type: 'line', source: 'drift',
+      filter: ['any', ['==', ['get', 'kind'], 'particle_forward'], ['==', ['get', 'kind'], 'particle_backward']],
+      paint: {
+        'line-color': [
+          'interpolate', ['linear'], ['coalesce', ['get', 'wind_drift_factor'], 0.03],
+          0.015, '#1d4ed8',
+          0.025, '#06b6d4',
+          0.035, '#22c55e',
+          0.045, '#f59e0b',
+          0.055, '#ef4444',
+        ],
+        'line-width': 1.25,
+        'line-opacity': 0.58,
+      },
+    })
+    map.addLayer({
       id: 'drift-lines', type: 'line', source: 'drift',
+      filter: ['any', ['==', ['get', 'kind'], 'forward'], ['==', ['get', 'kind'], 'backward']],
       paint: {
         'line-color': ['match', ['get', 'kind'], 'forward', '#fb7185', '#38bdf8'],
-        'line-width': ['match', ['get', 'scenario'], 'nominal', 3.4, 1.5],
-        'line-opacity': ['match', ['get', 'scenario'], 'nominal', 0.96, 0.5],
+        'line-width': ['match', ['get', 'scenario'], 'nominal', 3.4, 1.4],
+        'line-opacity': ['match', ['get', 'scenario'], 'nominal', 0.98, 0.45],
       },
     })
 
-    map.addSource('drift-pts', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } })
+    // Live spreading oil-plume polygon + particle cloud for smooth Forward/Backward animation
+    map.addSource('drift-plume-hull', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } })
     map.addLayer({
-      id: 'drift-pts-layer', type: 'circle', source: 'drift-pts',
-      paint: { 'circle-radius': 6, 'circle-color': ['match', ['get', 'kind'], 'origin', '#38bdf8', '#fb7185'], 'circle-stroke-color': '#0b1620', 'circle-stroke-width': 2 },
+      id: 'drift-plume-fill', type: 'fill', source: 'drift-plume-hull',
+      paint: { 'fill-color': '#facc15', 'fill-opacity': 0.28 },
+    })
+    map.addLayer({
+      id: 'drift-plume-line', type: 'line', source: 'drift-plume-hull',
+      paint: { 'line-color': '#fef08a', 'line-width': 1.8, 'line-dasharray': [2, 2] },
     })
 
-    // Animated moving oil-slick marker along forward/backward path
-    map.addSource('anim-slick', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } })
+    map.addSource('drift-cloud', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } })
     map.addLayer({
-      id: 'anim-slick-ring', type: 'circle', source: 'anim-slick',
-      paint: { 'circle-radius': 14, 'circle-color': '#facc15', 'circle-opacity': 0.35, 'circle-stroke-color': '#fff', 'circle-stroke-width': 2.5 },
+      id: 'drift-cloud-pts', type: 'circle', source: 'drift-cloud',
+      paint: {
+        'circle-radius': 3.6,
+        'circle-color': [
+          'interpolate', ['linear'], ['coalesce', ['get', 'wdf'], 0.03],
+          0.015, '#1d4ed8',
+          0.025, '#06b6d4',
+          0.035, '#22c55e',
+          0.045, '#f59e0b',
+          0.055, '#ef4444',
+        ],
+        'circle-opacity': 0.92,
+        'circle-stroke-color': '#0b1620',
+        'circle-stroke-width': 0.6,
+      },
     })
+
+    // Drift milestone icons: origin crosshair pin + forecast pennant flag
+    map.addSource('drift-pts', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } })
+    map.addLayer({
+      id: 'drift-pts-layer', type: 'symbol', source: 'drift-pts',
+      layout: { 'icon-image': ['match', ['get', 'kind'], 'origin', 'origin-pin', 'forecast-flag'], 'icon-size': 0.52, 'icon-allow-overlap': true },
+    })
+
+    // Animated moving oil-droplet marker along forward/backward path
+    map.addSource('anim-slick', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } })
+    map.addLayer({ id: 'anim-slick-ring', type: 'symbol', source: 'anim-slick', layout: { 'icon-image': 'anim-droplet', 'icon-size': 0.62, 'icon-allow-overlap': true } })
 
     // Live ship movement trails & ship hull icons
     map.addSource('vessel-trails', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } })
@@ -806,31 +1332,56 @@ function initMap() {
       id: 'vessels-icons', type: 'symbol', source: 'vessels',
       layout: {
         'icon-image': 'ship-hull',
-        'icon-size': 0.58,
+        'icon-size': 0.6,
         'icon-allow-overlap': true,
         'icon-rotation-alignment': 'map',
         'icon-rotate': ['coalesce', ['get', 'heading'], ['get', 'cog'], 0],
       },
     })
 
-    // GFW historical events
+    // GFW historical vessel events — violet ship icons
     map.addSource('gfw-events', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } })
-    map.addLayer({
-      id: 'gfw-dots', type: 'circle', source: 'gfw-events',
-      paint: { 'circle-radius': 5, 'circle-color': '#a78bfa', 'circle-stroke-color': '#2e1065', 'circle-stroke-width': 1.4 },
-    })
+    map.addLayer({ id: 'gfw-dots', type: 'symbol', source: 'gfw-events', layout: { 'icon-image': 'ship-gfw', 'icon-size': 0.5, 'icon-allow-overlap': true } })
 
-    // Highlighted suspect ship ring + link line
+    // Highlighted suspect ship crosshair vessel icon + link line
     map.addSource('highlight-link', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } })
     map.addLayer({ id: 'highlight-link-line', type: 'line', source: 'highlight-link', paint: { 'line-color': '#ef4444', 'line-width': 2.4, 'line-dasharray': [4, 3] } })
     map.addSource('highlight-ship', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } })
-    map.addLayer({ id: 'highlight-ship-ring', type: 'circle', source: 'highlight-ship', paint: { 'circle-radius': 19, 'circle-color': '#ef4444', 'circle-opacity': 0.28, 'circle-stroke-color': '#ff4d4f', 'circle-stroke-width': 3 } })
+    map.addLayer({ id: 'highlight-ship-ring', type: 'symbol', source: 'highlight-ship', layout: { 'icon-image': 'ship-suspect', 'icon-size': 0.72, 'icon-allow-overlap': true } })
 
-    // Native Draw AOI layer (topmost)
+    // SAR CFAR bright vessel targets (emerald matched ship icon vs crimson dark-vessel icon)
+    map.addSource('sar-vessels', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } })
+    map.addLayer({
+      id: 'sar-vessels-dot', type: 'symbol', source: 'sar-vessels',
+      layout: { 'icon-image': ['match', ['get', 'status'], 'unmatched_dark_candidate', 'ship-dark', 'ship-matched'], 'icon-size': 0.56, 'icon-allow-overlap': true },
+    })
+
+    // Environmental Impact sensitive coastal & protected zones — shield / warning icons
+    map.addSource('impact-zones', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } })
+    map.addLayer({
+      id: 'impact-zones-dot', type: 'symbol', source: 'impact-zones',
+      layout: { 'icon-image': ['match', ['get', 'risk_level'], 'critical', 'impact-shield-risk', 'high', 'impact-shield-risk', 'impact-shield'], 'icon-size': 0.48, 'icon-allow-overlap': true },
+    })
+
+    // Native Draw AOI layer — turns RED immediately when drawn region is too large for Sentinel-1!
     map.addSource('draw-aoi', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } })
-    map.addLayer({ id: 'draw-fill', type: 'fill', source: 'draw-aoi', filter: ['==', ['geometry-type'], 'Polygon'], paint: { 'fill-color': '#68e3d2', 'fill-opacity': 0.16 } })
-    map.addLayer({ id: 'draw-line', type: 'line', source: 'draw-aoi', filter: ['any', ['==', ['geometry-type'], 'Polygon'], ['==', ['geometry-type'], 'LineString']], paint: { 'line-color': '#68e3d2', 'line-width': 2.5 } })
-    map.addLayer({ id: 'draw-pts', type: 'circle', source: 'draw-aoi', filter: ['==', ['get', 'kind'], 'vertex'], paint: { 'circle-radius': 5, 'circle-color': '#fff', 'circle-stroke-color': '#0d9488', 'circle-stroke-width': 2 } })
+    map.addLayer({
+      id: 'draw-fill', type: 'fill', source: 'draw-aoi',
+      filter: ['==', ['geometry-type'], 'Polygon'],
+      paint: {
+        'fill-color': ['case', ['==', ['get', 'tooLarge'], true], '#ef4444', ['==', ['get', 'verdict'], 'clear'], '#10b981', ['==', ['get', 'verdict'], 'spill'], '#facc15', '#2dd4bf'],
+        'fill-opacity': ['case', ['==', ['get', 'tooLarge'], true], 0.24, 0.16],
+      },
+    })
+    map.addLayer({
+      id: 'draw-line', type: 'line', source: 'draw-aoi',
+      filter: ['any', ['==', ['geometry-type'], 'Polygon'], ['==', ['geometry-type'], 'LineString']],
+      paint: {
+        'line-color': ['case', ['==', ['get', 'tooLarge'], true], '#ef4444', ['==', ['get', 'verdict'], 'clear'], '#10b981', ['==', ['get', 'verdict'], 'spill'], '#facc15', '#2dd4bf'],
+        'line-width': ['case', ['==', ['get', 'tooLarge'], true], 3.2, 2.5],
+      },
+    })
+    map.addLayer({ id: 'draw-pts', type: 'symbol', source: 'draw-aoi', filter: ['==', ['get', 'kind'], 'vertex'], layout: { 'icon-image': 'vertex-pin', 'icon-size': 0.55, 'icon-allow-overlap': true } })
 
     // Popups
     map.on('click', 'saved-slicks-dot', (e) => {
@@ -987,14 +1538,35 @@ function focusScannedDate(r) {
 function updateAnimationFrame() {
   if (!map) return
   const h = animHour.value
-  // 1. Animate oil slick marker along nominal forward/backward drift track
-  if (driftSim.value && map.getSource('anim-slick')) {
+  // 1. Animate oil slick marker + ENTIRE 80-particle spreading oil cloud + growing plume hull!
+  if (driftSim.value) {
     const list = h >= 0 ? (driftSim.value.forward_scenarios?.[0]?.track || []) : (driftSim.value.backward_scenarios?.[0]?.track || [])
     const pt = list.find((p) => p.hour_offset === h) || list[list.length - 1]
-    map.getSource('anim-slick').setData(
-      pt ? { type: 'FeatureCollection', features: [{ type: 'Feature', properties: { hour: h }, geometry: { type: 'Point', coordinates: [pt.lon, pt.lat] } }] }
-         : { type: 'FeatureCollection', features: [] },
-    )
+    if (map.getSource('anim-slick')) {
+      map.getSource('anim-slick').setData(
+        pt ? { type: 'FeatureCollection', features: [{ type: 'Feature', properties: { hour: h }, geometry: { type: 'Point', coordinates: [pt.lon, pt.lat] } }] }
+           : { type: 'FeatureCollection', features: [] },
+      )
+    }
+    const cloudPts = driftSim.value.hourly_particles?.[String(h)]
+    if (map.getSource('drift-cloud')) {
+      map.getSource('drift-cloud').setData({
+        type: 'FeatureCollection',
+        features: (cloudPts || []).map((c) => ({
+          type: 'Feature',
+          properties: { wdf: c[2] ?? 0.03 },
+          geometry: { type: 'Point', coordinates: [c[0], c[1]] },
+        })),
+      })
+    }
+    const hullRing = driftSim.value.plume_hulls?.[String(h)]
+    if (map.getSource('drift-plume-hull')) {
+      map.getSource('drift-plume-hull').setData(
+        hullRing
+          ? { type: 'FeatureCollection', features: [{ type: 'Feature', properties: { hour: h }, geometry: { type: 'Polygon', coordinates: [hullRing] } }] }
+          : { type: 'FeatureCollection', features: [] },
+      )
+    }
   }
   // 2. Project AIS ships forward/backward along their heading (COG) & speed (SOG knots)
   if (liveVesselsList.value.length && map.getSource('vessels')) {
@@ -1068,6 +1640,25 @@ function updateDetectionOnMap(det, bbox) {
     map.addLayer({ id: 'sar-img-layer', type: 'raster', source: 'sar-img', layout: { visibility: showSarOnMap.value ? 'visible' : 'none' }, paint: { 'raster-opacity': 0.9 } }, 'slicks-fill')
   }
   map.getSource('slicks')?.setData(det?.geojson || { type: 'FeatureCollection', features: [] })
+  // Re-color drawn AOI box to match AI verdict (gold = spill confirmed, emerald = no spill detected)
+  updateDrawPreview()
+  // Add Manila-Bay UNOSAT-style on-map callout label showing area (km² + ha) & UTC date
+  if (det?.spill_detected && det?.centroid?.lat != null && det?.centroid?.lon != null) {
+    const areaKm = det.area_km2 != null ? `${det.area_km2.toFixed(2)} km²` : `${det.slick_count} slick(s)`
+    const areaHa = det.area_km2 != null ? ` (~${Math.round(det.area_km2 * 100).toLocaleString()} ha)` : ''
+    const dtTxt = selectedScene.value?.datetime ? selectedScene.value.datetime.slice(0, 16).replace('T', ' ') + ' UTC' : ''
+    new maplibregl.Popup({ offset: 12, closeButton: true, closeOnClick: false })
+      .setLngLat([Number(det.centroid.lon), Number(det.centroid.lat)])
+      .setHTML(`<b style="color:#facc15">Possible Oil Spill</b><br/><b>${areaKm}</b>${areaHa}${dtTxt ? `<br/><small>${dtTxt}</small>` : ''}<br/><small>Conf: ${(det.mean_positive_probability * 100).toFixed(0)}% · Uncertainty: ${det.uncertainty_pct ?? 0}%</small>`)
+      .addTo(map)
+  } else if (det && !det.spill_detected && bbox?.length === 4) {
+    const cLon = (bbox[0] + bbox[2]) / 2
+    const cLat = (bbox[1] + bbox[3]) / 2
+    new maplibregl.Popup({ offset: 10, closeButton: true, closeOnClick: false })
+      .setLngLat([cLon, cLat])
+      .setHTML(`<b style="color:#6ee7b7">No Oil Spill Detected</b><br/><small>U-Net found no oil-spill pattern here.<br/>The marker may be a calm-water look-alike or fainter than threshold ${threshold.value}.</small>`)
+      .addTo(map)
+  }
   if (bbox && det?.mask_rgba_base64) {
     const [w, s, e, n] = bbox
     const coords = [[w, n], [e, n], [e, s], [w, s]]
@@ -1080,7 +1671,7 @@ function updateDetectionOnMap(det, bbox) {
 
 function updateDriftOnMap(sim) {
   if (!map || !sim) return
-  map.getSource('drift')?.setData(sim.geojson)
+  applyDriftModeFilter()
   const pts = []
   if (sim.estimated_origin) {
     pts.push({ type: 'Feature', properties: { kind: 'origin', label: `Origin (-${sim.backward_hours}h)`, time: sim.estimated_origin.time }, geometry: { type: 'Point', coordinates: [sim.estimated_origin.lon, sim.estimated_origin.lat] } })
@@ -1118,7 +1709,26 @@ async function searchScenes() {
   try {
     const res = await realtimeApi.searchSatellite({ bbox: selectedBbox.value, geometry: selectedGeometry.value, start_date: startDate.value, end_date: endDate.value, collection: collection.value, limit: 20 })
     scenes.value = res.scenes || []
+    const s1 = scenes.value.filter((s) => s.collection === 'sentinel-1-grd')
+    if (s1.length >= 2) {
+      compareB.value = s1[0].datetime
+      compareA.value = s1[1].datetime
+    }
   } catch (e) { pushError(e) } finally { busy.value.search = false }
+}
+
+async function runMultiEpochCompare() {
+  if (!selectedBbox.value || !compareA.value || !compareB.value) return
+  busy.value.compare = true
+  try {
+    const res = await realtimeApi.compareSatellite({
+      bbox: selectedBbox.value,
+      datetime_a: compareA.value,
+      datetime_b: compareB.value,
+      threshold: threshold.value,
+    })
+    epochCompare.value = res
+  } catch (e) { pushError(e) } finally { busy.value.compare = false }
 }
 
 async function runLiveDetect(scene = null) {
@@ -1131,6 +1741,11 @@ async function runLiveDetect(scene = null) {
       acquired_datetime: scene?.datetime || null, start_date: startDate.value, end_date: endDate.value,
       threshold: threshold.value, include_optical: includeOptical.value,
     })
+    if (res.available === false || !res.detection) {
+      detection.value = null
+      showNotice('No Satellite Image', res.notice || 'No Sentinel-1 radar image was available for this region and date range.', 'info')
+      return
+    }
     detection.value = res.detection
     opticalComparison.value = res.optical_comparison
     if (res.optical_error) pushNestedErrors([res.optical_error])
@@ -1153,6 +1768,11 @@ async function runUploadDetect() {
   busy.value.upload = true
   try {
     const res = await realtimeApi.detectUpload(uploadFile.value, threshold.value, uploadBbox.value)
+    if (res.available === false || !res.detection) {
+      detection.value = null
+      showNotice('No Satellite Image', res.notice || 'No Sentinel-1 radar image was available for this region and date range.', 'info')
+      return
+    }
     detection.value = res.detection
     if (res.bbox) {
       setSelectedBbox(res.bbox, true)
@@ -1192,23 +1812,36 @@ function toggleLiveStream() {
   ws.onclose = () => { wsConnected.value = false }
 }
 
-async function fetchEnvironment() {
+async function fetchEnvironment(quiet = false) {
   busy.value.env = true
   try {
     const res = await realtimeApi.environment({ lat: targetCoords.value.lat, lon: targetCoords.value.lon, target_date: selectedScene.value?.datetime || endDate.value, include_cmems: useCmems.value })
+    if (res.available === false) {
+      if (!quiet) showNotice('Weather & Ocean Notice', res.notice || 'Conditions are unavailable at this location right now.', 'info')
+      return
+    }
     envData.value = res
-    pushNestedErrors(res.errors)
-  } catch (e) { pushError(e) } finally { busy.value.env = false }
+    if (res.notice) pushNestedErrors([res.notice])
+  } catch (e) { pushError(e, !quiet) } finally { busy.value.env = false }
 }
 
-async function runDrift() {
+async function runDrift(quiet = false) {
   busy.value.drift = true
   try {
     const res = await realtimeApi.drift({ lat: targetCoords.value.lat, lon: targetCoords.value.lon, origin_time: selectedScene.value?.datetime || new Date().toISOString(), forward_hours: forwardHours.value, backward_hours: backwardHours.value, use_cmems: useCmems.value })
+    if (res.available === false || !res.simulation) {
+      driftSim.value = null
+      const msg = res.notice || 'No ocean current data is available at this location. Choose a point over open ocean.'
+      if (!quiet) showNotice('No Ocean Data at This Location', msg, 'info')
+      else apiErrors.value.unshift({ error: msg })
+      return
+    }
     driftSim.value = res.simulation
-    pushNestedErrors(res.warnings)
+    if (res.info_notes?.length) pushNestedErrors(res.info_notes)
     updateDriftOnMap(res.simulation)
-  } catch (e) { pushError(e) } finally { busy.value.drift = false }
+    // Start smoothly at observation time 0h ready for Forward/Backward playback
+    animHour.value = 0
+  } catch (e) { pushError(e, !quiet) } finally { busy.value.drift = false }
 }
 
 async function searchGfwVessel() {
@@ -1230,35 +1863,127 @@ async function fetchGfwEvents() {
   } catch (e) { pushError(e) } finally { busy.value.gfwEvents = false }
 }
 
-async function runAttribution() {
+async function runAttribution(quiet = false) {
   busy.value.attr = true
   try {
     const res = await realtimeApi.attribution({ spill_lat: targetCoords.value.lat, spill_lon: targetCoords.value.lon, origin_time: selectedScene.value?.datetime || endDate.value, bbox: selectedBbox.value, start_date: startDate.value, end_date: endDate.value })
-    attribution.value = res.attribution
-    pushNestedErrors(res.errors)
-    if (res.attribution?.candidates?.length) highlightCandidate(res.attribution.candidates[0])
-  } catch (e) { pushError(e) } finally { busy.value.attr = false }
+    if (res.available === false || !res.attribution) {
+      if (!quiet) showNotice('No Vessel Data Found', res.notice || 'No vessels were reported near this region and date window.', 'info')
+      return
+    }
+    // Defensive frontend radius guard: never display out-of-region vessels even if an old backend process is running
+    const localCands = (res.attribution.candidates || []).filter((c) => Number(c.distance_km ?? 99999) <= 200 && !(c.event_type === 'port_visit' && Number(c.duration_hours || 0) > 720))
+    localCands.forEach((c, idx) => { c.rank = idx + 1 })
+    attribution.value = {
+      ...res.attribution,
+      model: formatModelName(res.attribution.model),
+      candidate_count: localCands.length,
+      candidates: localCands,
+    }
+    if (!localCands.length) {
+      if (!quiet) showNotice('No Nearby Vessels', 'No vessels were found within 200 km of the detected spill during this time window.', 'info')
+      return
+    }
+    highlightCandidate(localCands[0])
+  } catch (e) { pushError(e, !quiet) } finally { busy.value.attr = false }
 }
 
 async function analyzeSelectedRegion() {
   busy.value.full = true
+  // Clear previous drift / vessel / impact outputs so stale tracks never linger when a new check finds NO spill
+  driftSim.value = null
+  attribution.value = null
+  impactData.value = null
+  sarVessels.value = null
+  highlightedShipKey.value = null
+  for (const id of ['drift', 'drift-pts', 'drift-plume-hull', 'drift-cloud', 'anim-slick', 'origin-zone', 'highlight-ship', 'highlight-link', 'sar-vessels', 'impact-zones']) {
+    map?.getSource(id)?.setData({ type: 'FeatureCollection', features: [] })
+  }
+
   pipelineSteps.value = [
     { id: 'sat', label: 'U-Net', state: 'wait' },
     { id: 'env', label: 'Env', state: 'wait' },
     { id: 'drift', label: 'Drift', state: 'wait' },
     { id: 'ais', label: 'AIS', state: 'wait' },
     { id: 'attr', label: 'Rank', state: 'wait' },
+    { id: 'sarv', label: 'CFAR', state: 'wait' },
+    { id: 'imp', label: 'Impact', state: 'wait' },
   ]
   const setStep = (id, state, msg = '') => { const s = pipelineSteps.value.find((x) => x.id === id); if (s) { s.state = state; s.msg = msg } }
   const run = async (id, fn) => { setStep(id, 'run'); try { await fn(); setStep(id, 'ok') } catch (e) { setStep(id, 'err', e?.message || 'failed') } }
+
   await run('sat', () => runLiveDetect())
+
+  // Scientific workflow gate: ONLY run drift forecast, vessel ranking & coastal impact if a spill IS actually detected!
+  if (!detection.value?.spill_detected) {
+    for (const skipId of ['env', 'drift', 'ais', 'attr', 'sarv', 'imp']) {
+      setStep(skipId, 'skip', 'Skipped — no oil spill detected')
+    }
+    busy.value.full = false
+    if (detection.value) {
+      showNotice(
+        'No Oil Spill Detected',
+        `U-Net scanned this Sentinel-1 radar image and found no oil-spill pattern at threshold ${threshold.value}. Drift simulation and vessel attribution were skipped because there is no confirmed spill to trace. You can lower the Threshold (e.g. 0.40) and re-run if you want to check fainter radar signatures.`,
+        'ok',
+      )
+    }
+    return
+  }
+
   await Promise.all([
-    run('env', () => fetchEnvironment()),
-    run('drift', () => runDrift()),
+    run('env', () => fetchEnvironment(true)),
+    run('drift', () => runDrift(true)),
     run('ais', () => fetchLiveVessels()),
-    run('attr', () => runAttribution()),
+    run('attr', () => runAttribution(true)),
+    run('sarv', () => runSarVesselCheck(true)),
   ])
+  await run('imp', () => runImpactAssessment())
   busy.value.full = false
+}
+
+function setSlickReview(slickId, status) {
+  const feats = detection.value?.geojson?.features || []
+  const hit = feats.find((f) => f.properties?.slick_id === slickId)
+  if (hit) hit.properties.review_status = status
+}
+
+async function runSarVesselCheck(quiet = false) {
+  if (!selectedBbox.value) return
+  busy.value.sarVessels = true
+  try {
+    const res = await realtimeApi.sarVessels({
+      bbox: selectedBbox.value,
+      acquired_datetime: selectedScene.value?.datetime || null,
+      start_date: startDate.value,
+      end_date: endDate.value,
+    })
+    if (res.available === false) {
+      sarVessels.value = null
+      const msg = res.notice || 'No satellite radar pass was found over this region and date range.'
+      if (!quiet) showNotice('No Satellite Coverage', msg, 'info')
+      else apiErrors.value.unshift({ error: msg })
+      return
+    }
+    sarVessels.value = res.sar_vessels
+    map?.getSource('sar-vessels')?.setData(res.sar_vessels?.geojson || { type: 'FeatureCollection', features: [] })
+  } catch (e) { pushError(e, !quiet) } finally { busy.value.sarVessels = false }
+}
+
+async function runImpactAssessment() {
+  if (!targetCoords.value) return
+  busy.value.impact = true
+  try {
+    const nomTrack = driftSim.value?.forward_scenarios?.[0]?.track || null
+    const res = await realtimeApi.impact({
+      lat: targetCoords.value.lat,
+      lon: targetCoords.value.lon,
+      drift_horizons: driftSim.value?.horizons || null,
+      drift_track: nomTrack,
+      spill_area_km2: detection.value?.area_km2 || null,
+    })
+    impactData.value = res.impact
+    map?.getSource('impact-zones')?.setData(res.impact?.geojson || { type: 'FeatureCollection', features: [] })
+  } catch (e) { pushError(e) } finally { busy.value.impact = false }
 }
 
 async function saveCaseAndPdf() {
@@ -1269,20 +1994,12 @@ async function saveCaseAndPdf() {
       title: `Live ${label}`, bbox: selectedBbox.value, acquired_datetime: selectedScene.value?.datetime || null,
       detection: detection.value, optical_comparison: opticalComparison.value,
       environment: envData.value, drift: driftSim.value, attribution: attribution.value,
+      sar_vessels: sarVessels.value, impact: impactData.value,
+      epoch_comparison: epochCompare.value,
+      verification_status: verificationStatus.value,
+      officer_comments: officerComments.value,
     })
-    map.on('click', 'cerulean-dot', (e) => {
-      if (drawMode.value !== 'pan') return
-      const p = e.features?.[0]?.properties
-      if (!p) return
-      let bbox = null
-      try { bbox = typeof p.bbox === 'string' ? JSON.parse(p.bbox) : p.bbox } catch {}
-      if (bbox?.length === 4) setSelectedBbox(bbox, true)
-      if (p.datetime) selectedScene.value = { id: p.s1_scene_id || p.id, datetime: p.datetime, platform: 'Sentinel-1' }
-      const link = p.slick_url ? `<br/><a href="${p.slick_url}" target="_blank" rel="noopener" style="color:#68e3d2">Verify on Cerulean ↗</a>` : ''
-      new maplibregl.Popup({ offset: 10 }).setLngLat(e.lngLat)
-        .setHTML(`<b>${p.title}</b> (Global S1)<br/>Date: <b>${p.date || '—'}</b><br/>Area: <b>${p.area_km2 ?? '—'} km²</b> · Conf: ${(Number(p.machine_confidence || 0) * 100).toFixed(0)}%${link}`).addTo(map)
-    })
-
+    showSaveModal.value = false
     loadGlobalFeeds()
   } catch (e) { pushError(e) } finally { busy.value.save = false }
 }
@@ -1294,7 +2011,7 @@ function onKey(e) { if (e.key === 'Escape' && drawMode.value !== 'pan') setDrawM
 
 onMounted(() => { loadHealth(); initMap(); window.addEventListener('keydown', onKey) })
 onUnmounted(() => {
-  stopPlay(); window.removeEventListener('keydown', onKey); closeWs()
+  stopDrag(); stopPlay(); window.removeEventListener('keydown', onKey); closeWs()
   if (uploadPreviewUrl.value) URL.revokeObjectURL(uploadPreviewUrl.value)
   if (map) map.remove()
 })
@@ -1411,6 +2128,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 .stp.ok { background: #064e3b; color: #6ee7b7; }
 .stp.err { background: #7f1d1d; color: #fecaca; }
 .stp.run { background: #1e3a8a; color: #bfdbfe; }
+.stp.skip { background: #1b2836; color: #64748b; }
 
 .tag { font-size: 0.64rem; padding: 1px 6px; border-radius: 999px; font-weight: 700; }
 .tag.red { background: #7f1d1d; color: #fecaca; }
@@ -1447,7 +2165,216 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 .cand small { color: #8ea6ba; font-size: 0.64rem; }
 .score { background: #0d9488; color: #fff; font-weight: 700; padding: 1px 6px; border-radius: 999px; font-size: 0.66rem; }
 
-:deep(.maplibregl-popup-content) { background: #0c1925 !important; color: #f1f5f9 !important; border: 1px solid #2b4860; border-radius: 8px; padding: 8px 11px; font-size: 0.74rem; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.6); }
+/* PDF 13-step guided workflow stepper */
+.wf-stepper { display: flex; gap: 4px; overflow-x: auto; padding: 2px 2px 4px; flex-shrink: 0; scrollbar-width: thin; }
+.wf-chip { display: inline-flex; align-items: center; gap: 5px; flex: none; padding: 4px 8px; border-radius: 999px; background: #0a1624; border: 1px solid var(--rim); color: #94a3b8; font-size: 0.65rem; font-weight: 600; cursor: pointer; transition: all 0.15s ease; }
+.wf-chip:hover { border-color: var(--sea); color: #f8fafc; }
+.wf-chip.active { border-color: var(--cyan); background: rgba(6, 182, 212, 0.16); color: #67e8f9; }
+.wf-chip.done { border-color: rgba(16, 185, 129, 0.45); background: rgba(16, 185, 129, 0.14); color: #6ee7b7; }
+.wf-num { font-family: var(--font-mono); font-size: 0.6rem; opacity: 0.9; }
+.wf-lbl { white-space: nowrap; }
+
+.diff-legend { display: flex; gap: 10px; font-size: 0.63rem; color: #cbd5e1; }
+.diff-legend span { display: inline-flex; align-items: center; gap: 4px; }
+.diff-legend i { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
+
+.ev-timeline { display: flex; flex-direction: column; gap: 6px; position: relative; padding-left: 2px; }
+.ev-step { display: flex; gap: 8px; align-items: flex-start; font-size: 0.67rem; background: #071220; border: 1px solid var(--rim); border-radius: 6px; padding: 5px 7px; }
+.ev-ico { flex: none; margin-top: 2px; }
+.ev-step b { display: block; color: #f1f5f9; }
+.ev-step small { display: block; color: #94a3b8; font-size: 0.61rem; }
+
+/* Clean neutral maritime control-room overrides + fixed 2x2 lat/lon + draggable preview */
+.live-root { font-family: var(--font-sans); color: var(--text); }
+.metrics b, .score, .pb-label, .cursor-ll, .ll-grid-2x2 input, .qp-grid input, .hz-row span, .origin-pill { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.topbar { background: #10151c !important; border-color: var(--rim) !important; }
+.stage { border-color: var(--rim) !important; box-shadow: none !important; }
+.left-rail { background: rgba(16, 21, 28, 0.96) !important; border-color: var(--rim-strong) !important; width: 336px !important; backdrop-filter: blur(8px); }
+.rail-tabs { background: #0c1015 !important; border-bottom-color: var(--rim) !important; }
+.rtab.active { color: #93c5fd !important; box-shadow: inset 0 -2px 0 #3b82f6 !important; background: #161e29 !important; }
+.card { background: #151b23 !important; border-color: var(--rim) !important; }
+.pill-btn.accent, .btn-full.accent { background: #2563eb !important; border: 1px solid #1d4ed8 !important; color: #ffffff !important; font-weight: 600 !important; box-shadow: none !important; display: inline-flex; align-items: center; justify-content: center; gap: 7px; }
+.pill-btn.accent:hover:not(:disabled), .btn-full.accent:hover:not(:disabled) { background: #1d4ed8 !important; }
+.btn-pri { background: #1d4ed8 !important; }
+.mini-link { color: #93c5fd !important; text-decoration: none !important; padding: 2px 6px; border-radius: 4px; }
+.mini-link.rng-on { background: #1d4ed8; color: #fff !important; font-weight: 700; }
+
+.ll-grid-2x2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.ll-grid-2x2 label, .qp-grid label { font-size: 0.63rem; color: #8b949e; gap: 3px; }
+.ll-grid-2x2 input, .qp-grid input { width: 100%; min-width: 0; padding: 6px 8px; font-size: 0.76rem; background: #0d1117; border: 1px solid #344254; color: #e6edf3; border-radius: 5px; }
+.quick-pin-box { background: #0f141b; border: 1px solid #26303d; border-radius: 6px; padding: 7px; display: flex; flex-direction: column; gap: 5px; }
+.qp-head { font-size: 0.62rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: #8b949e; }
+.qp-grid { display: grid; grid-template-columns: 1fr 1fr 0.85fr; gap: 5px; }
+
+.map-loading-pill { position: absolute; top: 56px; right: 12px; z-index: 26; display: inline-flex; align-items: center; gap: 8px; background: rgba(16, 21, 28, 0.94); border: 1px solid #344254; border-radius: 7px; padding: 6px 12px; font-size: 0.74rem; font-weight: 600; color: #e6edf3; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45); }
+
+.drag-preview { position: fixed; z-index: 75; width: 320px; background: #151b23; border: 1px solid #344254; border-radius: 9px; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55); overflow: hidden; }
+.dp-bar { display: flex; align-items: center; justify-content: space-between; padding: 7px 10px; background: #0c1015; border-bottom: 1px solid #26303d; font-size: 0.73rem; font-weight: 600; color: #c9d1d9; cursor: grab; user-select: none; touch-action: none; }
+.dp-bar:active { cursor: grabbing; }
+.dp-bar button { background: none; border: none; color: #8b949e; font-size: 1.1rem; cursor: pointer; line-height: 1; }
+.dp-body { padding: 8px; display: flex; flex-direction: column; gap: 6px; }
+.dp-cap { display: block; font-size: 0.61rem; color: #8b949e; margin-bottom: 3px; }
+.dp-meta { display: flex; justify-content: space-between; font-family: var(--font-mono); font-size: 0.68rem; color: #c9d1d9; background: #0d1117; padding: 5px 8px; border-radius: 5px; }
+
+/* Original Enhanced typography, gradients & new PDF workflow components */
+.live-root { font-family: var(--font-sans); }
+.metrics b, .score, .pb-label, .cursor-ll, .ll-grid input, .hz-row span, .origin-pill { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.pill-btn.accent, .btn-full.accent { background: var(--grad-brand); border-color: transparent; color: #031520; font-weight: 700; box-shadow: 0 4px 14px rgba(6, 182, 212, 0.25); }
+.topbar { background: linear-gradient(90deg, #071220 0%, #0b1929 100%); border-color: var(--rim); }
+.stage { border-color: var(--rim); box-shadow: 0 18px 48px rgba(0, 0, 0, 0.4); }
+.left-rail { background: rgba(7, 17, 30, 0.94); border-color: var(--rim-strong); backdrop-filter: blur(14px); }
+
+.conf-bar-wrap { display: flex; flex-direction: column; gap: 3px; }
+.conf-bar-labels { display: flex; justify-content: space-between; font-size: 0.63rem; color: #94a3b8; font-family: var(--font-mono); }
+.conf-bar { height: 6px; border-radius: 99px; background: rgba(245, 158, 11, 0.35); overflow: hidden; }
+.conf-bar i { display: block; height: 100%; background: linear-gradient(90deg, #2dd4bf, #22d3ee); border-radius: 99px; }
+
+.mini-head { font-size: 0.65rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: #64748b; margin-top: 2px; }
+.slick-review-list { display: flex; flex-direction: column; gap: 4px; }
+.slick-rev-row { display: flex; justify-content: space-between; align-items: center; gap: 6px; background: #071220; border: 1px solid var(--rim); border-radius: 6px; padding: 5px 7px; font-size: 0.67rem; }
+.slick-rev-row small { display: block; color: #94a3b8; font-size: 0.61rem; }
+.rev-btns { display: flex; gap: 3px; flex-shrink: 0; }
+.rv-btn { width: 22px; height: 22px; border-radius: 5px; border: 1px solid var(--rim-strong); background: #0d1f33; color: #cbd5e1; cursor: pointer; font-size: 0.72rem; line-height: 1; padding: 0; }
+.rv-btn.ok { background: rgba(16, 185, 129, 0.25); border-color: #10b981; color: #6ee7b7; }
+.rv-btn.warn { background: rgba(245, 158, 11, 0.25); border-color: #f59e0b; color: #fcd34d; }
+.rv-btn.bad { background: rgba(244, 63, 94, 0.25); border-color: #f43f5e; color: #fda4af; }
+
+.scen-mini { display: flex; flex-direction: column; gap: 3px; margin-top: 4px; }
+.caveat-note { margin: 2px 0 0; font-size: 0.63rem; line-height: 1.4; color: #94a3b8; background: rgba(15, 32, 53, 0.6); border-left: 2px solid #f59e0b; padding: 4px 7px; border-radius: 4px; }
+
+.cand-detail { margin-top: 6px; padding-top: 6px; border-top: 1px solid rgba(255, 255, 255, 0.1); }
+.cand-parts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3px; font-family: var(--font-mono); font-size: 0.61rem; color: #7dd3fc; text-align: center; }
+.cand-parts span { background: rgba(7, 17, 30, 0.75); border-radius: 4px; padding: 2px; }
+.cand-reasons { margin: 5px 0 0; padding-left: 14px; font-size: 0.64rem; color: #cbd5e1; line-height: 1.4; }
+
+.modal-veil { position: fixed; inset: 0; z-index: 90; background: rgba(2, 8, 18, 0.72); backdrop-filter: blur(6px); display: flex; align-items: center; justify-content: center; padding: 16px; }
+.modal-card { width: min(460px, 100%); background: linear-gradient(180deg, #0d1f35 0%, #071220 100%); border: 1px solid var(--rim-strong); border-radius: 16px; padding: 22px; display: flex; flex-direction: column; gap: 12px; box-shadow: 0 24px 64px rgba(0, 0, 0, 0.6); }
+.modal-head { display: flex; align-items: center; justify-content: space-between; }
+.modal-head h2 { margin: 0; font-size: 1.05rem; font-weight: 700; color: #f8fafc; }
+.modal-x { background: transparent; border: none; color: #94a3b8; font-size: 1.4rem; cursor: pointer; line-height: 1; }
+.modal-sub { margin: 0; font-size: 0.78rem; color: #94a3b8; line-height: 1.5; }
+.modal-card textarea { background: #040b14; border: 1px solid var(--rim-strong); border-radius: 8px; color: #f1f5f9; padding: 9px 11px; font-size: 0.8rem; resize: vertical; }
+
+@media (max-width: 760px) {
+  .live-root { height: calc(100vh - 82px); min-height: 540px; }
+  .left-rail { width: calc(100% - 24px); max-height: 48%; bottom: auto; }
+  .hud-group.legend { display: none; }
+}
+
+/* ── Dark Ocean Theme (Restored) + All Layout & Dialog Fixes Preserved ───── */
+.live-root { font-family: var(--font-sans); color: #e5eef5; }
+.topbar { background: #0b1620 !important; border: 1px solid #1d3244 !important; }
+.brand-grp h1 { color: #f8fafc !important; font-size: 1rem; font-weight: 700; }
+.chip-pill, .pill-btn { background: #102130 !important; color: #dceaf5 !important; border: 1px solid #264359 !important; border-radius: 999px !important; }
+.chip-pill:hover, .pill-btn:hover:not(:disabled) { background: #183044 !important; }
+.pill-btn.accent, .btn-full.accent { background: #0d9488 !important; border: 1px solid #0d9488 !important; color: #ffffff !important; font-weight: 600 !important; }
+.pill-btn.accent:hover:not(:disabled), .btn-full.accent:hover:not(:disabled) { background: #0f766e !important; }
+.btn-pri { background: #1d4ed8 !important; color: #ffffff !important; }
+.btn-sec { background: #1c3549 !important; color: #e2ecf4 !important; border: 1px solid #294a63 !important; }
+.btn-err { background: #b91c1c !important; color: #ffffff !important; }
+.api-popover { background: #0c1925 !important; border: 1px solid #274258 !important; color: #e5eef5 !important; box-shadow: 0 12px 28px rgba(0, 0, 0, 0.55) !important; }
+.api-row small { color: #8ea6ba !important; }
+.pop-refresh { background: #173044 !important; color: #cfe2f2 !important; border: none !important; }
+
+.stage { border: 1px solid #1d3244 !important; }
+.draw-bar { background: rgba(11, 22, 32, 0.94) !important; border: 1px solid #254057 !important; }
+.tool-btn { color: #cbd5e1 !important; }
+.tool-btn.active { background: #144359 !important; color: #68e3d2 !important; }
+.tool-btn.danger { color: #fca5a5 !important; }
+.draw-hint { background: rgba(11, 22, 32, 0.94) !important; border-color: #68e3d2 !important; color: #e6fffb !important; }
+
+.hud-group { background: rgba(10, 21, 31, 0.92) !important; border: 1px solid #243e54 !important; color: #d5e5f2 !important; }
+.hud-chk { color: #dbeafe !important; }
+.bm-chip { color: #9ab3c7 !important; }
+.bm-chip.active { background: #144359 !important; color: #68e3d2 !important; }
+.cursor-ll, .pb-label { color: #68e3d2 !important; border-right-color: #254057 !important; }
+.pb-btn { background: #152b3d !important; border-color: #294a63 !important; color: #e2ecf4 !important; }
+.pb-btn.play { background: #0d9488 !important; border-color: #0d9488 !important; color: #ffffff !important; }
+.gibs-date { background: #08121a !important; color: #e2ecf4 !important; border-color: #264359 !important; }
+
+/* Keep MapLibre zoom controls cleanly ABOVE the bottom HUD bar (zero overlap!) */
+:deep(.maplibregl-ctrl-bottom-right) { bottom: 54px !important; right: 12px !important; }
+:deep(.maplibregl-ctrl-group) { border-radius: 8px !important; border: 1px solid #274258 !important; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45) !important; overflow: hidden; }
+
+.rail-reopen { background: #0b1620 !important; border: 1px solid #274258 !important; color: #68e3d2 !important; width: 34px !important; height: 34px !important; font-weight: 700; }
+.left-rail { background: rgba(9, 19, 28, 0.95) !important; border: 1px solid #233b50 !important; width: 340px !important; color: #e5eef5 !important; }
+.rail-tabs { background: #0a1621 !important; border-bottom: 1px solid #1e3346 !important; }
+.rtab { color: #8ea6ba !important; }
+.rtab.active { color: #68e3d2 !important; box-shadow: inset 0 -2px 0 #68e3d2 !important; background: #102535 !important; }
+.rtab-close { color: #8ea6ba !important; }
+
+.notice-banner { padding: 6px 8px; display: flex; flex-direction: column; gap: 4px; background: #2d2210; border-bottom: 1px solid #854d0e; }
+.nb-item { display: flex; align-items: flex-start; justify-content: space-between; gap: 6px; font-size: 0.72rem; color: #fde68a; line-height: 1.4; }
+.nb-item button { background: none; border: none; color: #fde68a; cursor: pointer; font-weight: 700; }
+.ok-box { background: #063d34 !important; border-bottom: 1px solid #10b981 !important; color: #d1fae5 !important; }
+.ok-box a { color: #6ee7b7 !important; }
+
+.card { background: #0e1e2c !important; border: 1px solid #1e3346 !important; color: #e5eef5 !important; }
+.card-head { color: #e6f0f8 !important; }
+.lock-card p, .slick-stat, label { color: #9ab3c7 !important; }
+.aoi-ok { color: #6ee7b7 !important; }
+.aoi-bad { color: #fca5a5 !important; }
+.aoi-hint { color: #fcd34d !important; }
+.size-warn { background: #450a0a !important; border-color: #ef4444 !important; color: #fecaca !important; }
+.mini-link { color: #68e3d2 !important; }
+.mini-link.rng-on { background: #0d9488 !important; color: #ffffff !important; }
+
+.quick-pin-box { background: #0a1622 !important; border-color: #1e3346 !important; }
+.qp-head, .ll-grid-2x2 label, .qp-grid label, .metrics small, .mini-head { color: #8ea6ba !important; }
+.ll-grid-2x2 input, .qp-grid input, input[type="text"], input[type="date"], input[type="number"], select {
+  background: #08121a !important; border: 1px solid #243c50 !important; color: #f1f5f9 !important;
+}
+.metrics div, .list-row, .hz-row, .slick-rev-row, .ev-step, .cand { background: #08121a !important; border: 1px solid #1a2f40 !important; color: #e5eef5 !important; }
+.metrics b, .list-row b, .ev-step b, .cand-h b { color: #f8fafc !important; }
+.list-row small, .cand small, .slick-rev-row small, .ev-step small { color: #8ea6ba !important; }
+.list-row.sel { border-color: #68e3d2 !important; background: #102a36 !important; }
+.origin-pill { background: #081f2e !important; color: #7dd3fc !important; }
+.cand-active { border-color: #ef4444 !important; background: #2c1015 !important; }
+.score { background: #0d9488 !important; color: #ffffff !important; }
+.tag.mut { background: #1e293b !important; color: #cbd5e1 !important; }
+.tag.grn { background: #064e3b !important; color: #6ee7b7 !important; }
+.tag.red { background: #7f1d1d !important; color: #fecaca !important; }
+.mini-act { background: #1e425e !important; color: #ffffff !important; }
+.mini-act.danger { background: #7f1d1d !important; color: #fecaca !important; }
+.caveat-note { background: rgba(15, 32, 53, 0.7) !important; border-left-color: #f59e0b !important; color: #cbd5e1 !important; }
+.inline-chk { color: #b7cede !important; }
+.drop { background: #08121a !important; border-color: #355873 !important; color: #e2ecf4 !important; }
+.drop.ok { background: #06221c !important; border-color: #10b981 !important; }
+.map-loading-pill { background: rgba(11, 22, 32, 0.94) !important; border-color: #274258 !important; color: #e6f0f8 !important; }
+.drag-preview { background: #0c1925 !important; border-color: #274258 !important; }
+.dp-bar { background: #08121a !important; border-bottom-color: #1e3346 !important; color: #e6f0f8 !important; }
+.dp-meta { background: #08121a !important; color: #cbd5e1 !important; border: 1px solid #1e3346; }
+
+.modal-veil { background: rgba(2, 8, 18, 0.72) !important; backdrop-filter: blur(5px); }
+.modal-card { background: #0c1925 !important; border: 1px solid #2b4860 !important; color: #f1f5f9 !important; box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6) !important; }
+.modal-head h2 { color: #f8fafc !important; }
+.modal-sub { color: #cbd5e1 !important; }
+.modal-card textarea, .modal-card select { background: #08121a !important; border-color: #264359 !important; color: #f1f5f9 !important; }
+.notice-ico { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 8px; background: #102d3d; color: #68e3d2; }
+.notice-ico.warn { background: #3b2a0c; color: #fcd34d; }
+.notice-ico.ok { background: #064e3b; color: #6ee7b7; }
+
+.cand-parts span { background: rgba(7, 17, 30, 0.85) !important; color: #7dd3fc !important; }
+.cand-reasons { color: #cbd5e1 !important; }
+
+.verdict-box { padding: 7px 9px; border-radius: 7px; display: flex; flex-direction: column; gap: 2px; font-size: 0.69rem; line-height: 1.4; }
+.verdict-box.hit { background: rgba(234, 179, 8, 0.14); border: 1px solid #eab308; color: #fef08a; }
+.verdict-box.clear { background: rgba(16, 185, 129, 0.12); border: 1px solid #10b981; color: #a7f3d0; }
+.verdict-box span { color: #cbd5e1; font-size: 0.64rem; }
+
+.ha-sub { display: block; font-size: 0.61rem; color: #facc15 !important; font-family: var(--font-mono); }
+.drift-mode-grid { display: grid; grid-template-columns: 1fr 0.8fr 1fr; gap: 5px; }
+.dm-btn { display: flex; flex-direction: column; align-items: center; padding: 6px 4px; border-radius: 6px; border: 1px solid #243c50; background: #08121a; color: #cbd5e1; cursor: pointer; font-size: 0.68rem; gap: 1px; }
+.dm-btn small { font-size: 0.59rem; color: #8ea6ba; }
+.dm-btn.active { border-color: #68e3d2; background: #102a36; color: #f8fafc; }
+.dm-btn.active.bwd { border-color: #38bdf8; background: #082f49; color: #bae6fd; }
+.dm-btn.active.fwd { border-color: #fb7185; background: #4c0519; color: #fecdd3; }
+.wdf-legend { display: flex; flex-direction: column; gap: 2px; background: #08121a; padding: 6px 7px; border-radius: 6px; border: 1px solid #1a2f40; }
+.wdf-bar { height: 7px; border-radius: 99px; background: linear-gradient(90deg, #1d4ed8 0%, #06b6d4 25%, #22c55e 50%, #f59e0b 75%, #ef4444 100%); }
+.wdf-ticks { display: flex; justify-content: space-between; font-family: var(--font-mono); font-size: 0.58rem; color: #94a3b8; }
+.wdf-legend small { font-size: 0.6rem; color: #8ea6ba; text-align: center; }
+
+:deep(.maplibregl-popup-content) { background: #0c1925 !important; color: #f1f5f9 !important; border: 1px solid #2b4860; border-radius: 8px; padding: 9px 12px; font-size: 0.76rem; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.6); }
 :deep(.maplibregl-popup-tip) { border-top-color: #0c1925 !important; border-bottom-color: #0c1925 !important; }
 :deep(.maplibregl-popup-close-button) { color: #94a3b8; font-size: 16px; }
 </style>

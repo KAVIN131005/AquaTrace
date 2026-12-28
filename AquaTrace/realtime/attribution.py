@@ -68,11 +68,13 @@ def rank_and_detect_anomalies(
     origin_dt = _parse_iso(origin_time_iso) or datetime.now(timezone.utc)
     records: list[dict[str, Any]] = []
 
-    # Merge live OpenWaters vessels
+    # Merge live OpenWaters vessels (strictly within search_radius_km)
     for v in live_vessels:
         if v.get("lat") is None or v.get("lon") is None:
             continue
         dist_km = _haversine_km(spill_lat, spill_lon, float(v["lat"]), float(v["lon"]))
+        if dist_km > search_radius_km:
+            continue
         sog = float(v["sog"]) if v.get("sog") is not None else -1.0
         cog = float(v["cog"]) if v.get("cog") is not None else None
         vt = _parse_iso(v.get("timestamp"))
@@ -102,11 +104,13 @@ def rank_and_detect_anomalies(
             "_features": [dist_km, max(sog, 0.0), time_diff_h, loiter_flag, heading_align],
         })
 
-    # Merge Global Fishing Watch historical events
+    # Merge Global Fishing Watch historical events (strictly within search_radius_km & skip ancient multi-year port visits)
     for ev in gfw_events:
         if ev.get("lat") is None or ev.get("lon") is None:
             continue
         dist_km = _haversine_km(spill_lat, spill_lon, float(ev["lat"]), float(ev["lon"]))
+        if dist_km > search_radius_km:
+            continue
         ev_start = _parse_iso(ev.get("start"))
         ev_end = _parse_iso(ev.get("end"))
         if ev_start and ev_end:
@@ -117,6 +121,9 @@ def rank_and_detect_anomalies(
             time_diff_h = 24.0
             duration_h = 0.0
         ev_type = str(ev.get("type") or "event").lower()
+        # Ignore moored vessels stuck in port for >30 days (not spill transit candidates)
+        if ev_type == "port_visit" and duration_h > 720.0:
+            continue
         loiter_flag = 1.0 if ("loiter" in ev_type or "encounter" in ev_type) else 0.0
 
         records.append({
@@ -144,13 +151,13 @@ def rank_and_detect_anomalies(
     if not records:
         return {
             "spill_origin": {"lat": spill_lat, "lon": spill_lon, "time": origin_dt.strftime("%Y-%m-%dT%H:%M:%SZ")},
-            "model": "IsolationForest",
+            "model": "Behaviour Analysis",
             "candidate_count": 0,
             "candidates": [],
             "disclaimer": "Investigation indicators only — not proof of illegal activity.",
         }
 
-    # Run Isolation Forest when we have enough points (>= 5); otherwise compute heuristic anomaly score
+    # Run unsupervised anomaly detection when we have enough points (>= 5); otherwise compute heuristic anomaly score
     X = np.array([r["_features"] for r in records], dtype=np.float64)
     if len(records) >= 5:
         iso = IsolationForest(n_estimators=100, contamination=0.2, random_state=42)
@@ -162,13 +169,26 @@ def rank_and_detect_anomalies(
             if (s_max - s_min) > 1e-6
             else np.full(len(records), 0.5)
         )
-        method = "IsolationForest"
+        method = "Behaviour Analysis"
     else:
         norm_scores = np.array(
             [min(1.0, 0.4 * r["_features"][3] + 0.4 * max(0.0, 1.0 - r["_features"][0] / max(search_radius_km, 1.0)) + 0.2) for r in records],
             dtype=np.float64,
         )
-        method = "heuristic_small_sample"
+        method = "Proximity & Pattern Check"
+
+    # Build per-vessel Historical Behaviour Profiles (Enhancement #5)
+    # Aggregates all observed speeds/events/positions per MMSI across live + GFW records
+    # and compares each vessel against BOTH its own history and the regional fleet baseline.
+    fleet_speeds = [r["_features"][1] for r in records if r.get("sog") is not None and r["_features"][1] >= 0]
+    fleet_mean_sog = float(np.mean(fleet_speeds)) if fleet_speeds else None
+    fleet_std_sog = float(np.std(fleet_speeds)) if len(fleet_speeds) >= 2 else None
+
+    mmsi_history: dict[str, list[dict[str, Any]]] = {}
+    for r in records:
+        mid = r.get("mmsi")
+        if mid:
+            mmsi_history.setdefault(str(mid), []).append(r)
 
     ranked: list[dict[str, Any]] = []
     for rec, anom in zip(records, norm_scores):
@@ -178,6 +198,23 @@ def rank_and_detect_anomalies(
         anom_f = float(anom)
 
         combined = 100.0 * (0.35 * prox + 0.25 * temp + 0.15 * traj + 0.25 * anom_f)
+
+        # Compute Historical Behaviour Profile deviation
+        profile_notes: list[str] = []
+        hist_events = mmsi_history.get(str(rec.get("mmsi") or ""), [])
+        sog = rec.get("sog")
+        sog_deviation_pct = None
+        if sog is not None and fleet_mean_sog and fleet_mean_sog > 0.5:
+            sog_deviation_pct = round(100.0 * (sog - fleet_mean_sog) / fleet_mean_sog, 1)
+            if sog <= 2.0 and fleet_mean_sog >= 6.0:
+                profile_notes.append(f"Speed {sog:.1f} kn is {abs(sog_deviation_pct):.0f}% below regional baseline ({fleet_mean_sog:.1f} kn)")
+            elif fleet_std_sog and abs(sog - fleet_mean_sog) > 1.8 * max(fleet_std_sog, 1.0):
+                profile_notes.append(f"Unusual speed {sog:.1f} kn vs fleet mean {fleet_mean_sog:.1f} kn")
+        if len(hist_events) > 1:
+            types = sorted({e.get("event_type") for e in hist_events if e.get("event_type")})
+            profile_notes.append(f"{len(hist_events)} historical/live observations ({', '.join(types)})")
+        if rec.get("source") == "global_fishing_watch" and rec.get("duration_hours", 0) >= 6:
+            profile_notes.append(f"Extended {rec['event_type']} duration ({rec['duration_hours']:.1f} h)")
 
         reasons: list[str] = []
         if rec["distance_km"] <= 15:
@@ -190,6 +227,7 @@ def rank_and_detect_anomalies(
             reasons.append(f"Loitering / low-speed / encounter indicator ({rec['event_type']})")
         if anom_f >= 0.65:
             reasons.append("Flagged as behavioural outlier by anomaly model")
+        reasons.extend(profile_notes[:2])
         if not reasons:
             reasons.append("Included as regional maritime background candidate")
 
@@ -201,6 +239,12 @@ def rank_and_detect_anomalies(
             "anomaly": round(anom_f * 100.0, 1),
             "combined": round(combined, 1),
         }
+        clean["behaviour_profile"] = {
+            "observation_count": len(hist_events) or 1,
+            "fleet_baseline_sog_kn": round(fleet_mean_sog, 2) if fleet_mean_sog is not None else None,
+            "speed_deviation_pct": sog_deviation_pct,
+            "deviations": profile_notes,
+        }
         clean["evidence_reasons"] = reasons
         ranked.append(clean)
 
@@ -211,6 +255,7 @@ def rank_and_detect_anomalies(
     return {
         "spill_origin": {"lat": spill_lat, "lon": spill_lon, "time": origin_dt.strftime("%Y-%m-%dT%H:%M:%SZ")},
         "model": method,
+        "fleet_baseline_sog_kn": round(fleet_mean_sog, 2) if fleet_mean_sog is not None else None,
         "candidate_count": len(ranked),
         "candidates": ranked[:50],
         "disclaimer": "Investigation indicators only — not proof of illegal activity.",

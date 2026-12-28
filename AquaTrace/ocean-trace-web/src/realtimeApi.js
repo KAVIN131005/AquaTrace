@@ -161,4 +161,27 @@ export const realtimeApi = {
     const qs = params.toString()
     return callJson(`/global/cerulean${qs ? '?' + qs : ''}`)
   },
+
+  sarVessels: (payload) =>
+    callJson('/sar/vessels', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+
+  impact: (payload) =>
+    callJson('/impact', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+
+  compareSatellite: (payload) =>
+    callJson('/satellite/compare', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+
+  overview: () => callJson('/overview'),
 }

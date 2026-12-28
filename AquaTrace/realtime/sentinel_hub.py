@@ -423,8 +423,8 @@ def fetch_imagery(
                 status_code=422,
                 message=f"Invalid acquired_datetime '{acquired_datetime}': {exc}",
             ) from exc
-        time_from = (dt - timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
-        time_to = (dt + timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        time_from = (dt - timedelta(hours=12)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        time_to = (dt + timedelta(hours=12)).strftime("%Y-%m-%dT%H:%M:%SZ")
     else:
         time_from, time_to = _normalize_datetime_range(start_date, end_date)
 

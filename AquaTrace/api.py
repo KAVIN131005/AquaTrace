@@ -48,7 +48,7 @@ from realtime.router import router as realtime_router, configure_unet
 app.include_router(realtime_router)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://127.0.0.1:5187"],
+    allow_origins=["http://127.0.0.1:5187", "http://localhost:5187"],
     allow_methods=["GET", "POST"],
     allow_headers=["*"],
 )
@@ -346,6 +346,7 @@ def archive_item(item_id: int, kind: Literal['image','pdf'], request: Request):
 
 class Question(BaseModel):
     case_id: Optional[int] = None
+    archive_id: Optional[int] = None
     chat_id: Optional[int] = None
     question: str = Field(min_length=1,max_length=1500)
 
@@ -424,19 +425,26 @@ def ask_assistant(data: Question, request: Request):
                 history.extend([{'role':'user','content':turn['question']},
                                 {'role':'assistant','content':turn['answer'][:4000]}])
         record = None
+        live_record = None
         if data.case_id is not None:
             case_access(conn,request,data.case_id)
             record = conn.execute('SELECT patch,age,radius FROM cases WHERE id=?',(data.case_id,)).fetchone()
+        elif data.archive_id is not None:
+            ar = conn.execute(
+                "SELECT title,kind,result,generated_at FROM archive WHERE id=:id AND (owner=:name OR :role='admin')",
+                dict(user, id=data.archive_id),
+            ).fetchone()
+            if not ar or not ar['result']:
+                raise HTTPException(404,'Saved live investigation unavailable.')
+            live_record = dict(ar)
     key = openrouter_key()
     if not key:
         raise HTTPException(503,'OpenRouter is not configured on this server.')
-    system = ("You are the AquaTrace investigation assistant. Explain radar analysis, drift, "
-              "AIS anomalies, uncertainty and evidence review in plain language. Stay on these topics. "
-              "The dataset is historical Gulf of Mexico radar on 15 January 2024. A dark feature does "
-              "not confirm oil. Age is assumed. Scores prioritize review using proximity (55), timing (30) "
-              "and flags (15). Never assign blame. Do not invent facts, sources or vessel identities. "
-              "You cannot change records or access files. Use only the supplied case summary for case facts. "
-              "If no case is selected, give general guidance. Keep answers concise.")
+    system = ("You are the AquaTrace / Ocean Trace AI investigation assistant. Explain radar analysis, "
+              "drift modelling, environmental impact, SAR vessel cross-verification, AIS anomalies, "
+              "uncertainty and evidence review in plain language. Stay strictly grounded in supplied records. "
+              "A dark feature does not confirm oil, and vessel indicators never establish legal blame. "
+              "Never invent vessel identities, coordinates, timestamps, or evidence. Keep answers concise and cite exact numbers/IDs from the supplied data.")
     if record:
         c = recalculate(record['patch'],record['age'],record['radius'])
         summary = {k:c[k] for k in ('time','age','radius','source','spread','start','end')}
@@ -445,7 +453,52 @@ def ask_assistant(data: Question, request: Request):
         summary['track_count'] = len(c['candidates'])
         summary['top_tracks'] = [{k:t[k] for k in ('id','km','time','score','flags','parts')}
                                  for t in c['candidates'][:10]]
-        system += " Case data (km, square km, hours, UTC): "+json.dumps(summary)
+        system += " Historical Gulf Case data (km, square km, hours, UTC): "+json.dumps(summary)
+    elif live_record:
+        parsed = json.loads(live_record['result'])
+        det = parsed.get('detection') or {}
+        dr = parsed.get('drift') or {}
+        at = parsed.get('attribution') or {}
+        im = parsed.get('impact') or {}
+        sv = parsed.get('sar_vessels') or {}
+        env = parsed.get('environment') or {}
+        live_summary = {
+            'title': live_record['title'],
+            'case_id': parsed.get('case_id'),
+            'acquired_datetime': parsed.get('acquired_datetime'),
+            'bbox': parsed.get('bbox'),
+            'verification_status': parsed.get('verification_status'),
+            'detection': {
+                k: det.get(k) for k in ('spill_detected','slick_count','area_km2','high_conf_area_km2','uncertain_area_km2','uncertainty_pct','perimeter_km','mean_positive_probability','centroid')
+            },
+            'slicks': [f.get('properties') for f in ((det.get('geojson') or {}).get('features') or [])[:8]],
+            'environment': {
+                'wind_current': (env.get('wind') or {}).get('current'),
+                'cmems_dataset': (env.get('copernicus_marine') or {}).get('dataset_id'),
+                'cmems_sample': ((env.get('copernicus_marine') or {}).get('hourly') or [None])[0],
+                'wave_sample': next((r for r in ((env.get('marine') or {}).get('hourly') or []) if r.get('wave_height_m') is not None), None),
+            },
+            'drift': {
+                k: dr.get(k) for k in ('sources','estimated_origin','horizons','nominal_distance_km','nominal_bearing_deg','forward_hours','backward_hours')
+            } if dr else None,
+            'impact': {
+                'overall_risk': im.get('overall_risk'),
+                'high_risk_zones': im.get('high_risk_zones'),
+                'protected_area_count': im.get('protected_area_count'),
+                'nearest_shore_or_asset': im.get('nearest_shore_or_asset'),
+                'top_zones': (im.get('zones') or [])[:6],
+            } if im else None,
+            'sar_vessels': {
+                k: sv.get(k) for k in ('total_targets','matched_count','unmatched_count','match_radius_km','caveat')
+            } if sv else None,
+            'attribution': {
+                'model': at.get('model'),
+                'candidate_count': at.get('candidate_count'),
+                'fleet_baseline_sog_kn': at.get('fleet_baseline_sog_kn'),
+                'top_candidates': (at.get('candidates') or [])[:10],
+            } if at else None,
+        }
+        system += " Saved Live Investigation data: "+json.dumps(live_summary)
     messages = [{'role':'system','content':system}]
     messages.extend(history)
     messages.append({'role':'user','content':data.question})
