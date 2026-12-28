@@ -46,3 +46,5 @@ data/*.provenance.json
 .DS_Store
 Thumbs.db
 *.log
+
+AquaTrace.html
