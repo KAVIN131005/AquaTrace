@@ -5,7 +5,11 @@ import uuid
 import logging
 import warnings
 import json
+import mimetypes
 from threading import Lock
+
+mimetypes.add_type("application/javascript", ".mjs")
+mimetypes.add_type("application/javascript", ".js")
 
 import numpy as np
 import torch
@@ -40,6 +44,8 @@ Image.MAX_IMAGE_PIXELS = MAX_IMAGE_PIXELS
 ImageFile.LOAD_TRUNCATED_IMAGES = False
 app = FastAPI(title="AquaTrace Inference API")
 app.include_router(workspace_router)
+from realtime.router import router as realtime_router, configure_unet
+app.include_router(realtime_router)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://127.0.0.1:5187"],
@@ -104,6 +110,9 @@ def load_model():
                 loaded.eval()
                 model = loaded
     return model
+
+
+configure_unet(load_model, DEVICE, inference_lock, DEFAULT_THRESHOLD)
 
 
 @app.get("/api/health")
