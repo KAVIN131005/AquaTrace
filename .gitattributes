@@ -1,0 +1,3 @@
+AquaTrace/AquaTrace.html linguist-generated=true
+AquaTrace/ocean-trace-web/dist/** linguist-generated=true
+AquaTrace/ocean-trace-web/public/maplibre-gl-worker.* linguist-vendored=true
