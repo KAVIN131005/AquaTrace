@@ -1,0 +1,229 @@
+{
+  "dataset": "Oil Spill Segmentation Dataset (Sentinel-1, Cantarell, 2020)",
+  "split_counts": {
+    "train": 108,
+    "val": 43,
+    "test": 22
+  },
+  "input_size": [
+    192,
+    256
+  ],
+  "selected_by": "validation pixel IoU",
+  "selected_threshold": 0.6,
+  "best_validation_pixel_iou": 0.47073918039065493,
+  "validation_threshold_sweep": {
+    "0.2": {
+      "pixel_iou": 0.026602825315990536,
+      "pixel_dice": 0.05182690844008174,
+      "precision": 0.026602825315990536,
+      "recall": 1.0,
+      "confusion_pixels": {
+        "tp": 56177,
+        "fp": 2055516,
+        "fn": 0,
+        "tn": 1843
+      }
+    },
+    "0.3": {
+      "pixel_iou": 0.056882265580990424,
+      "pixel_dice": 0.10764163130265232,
+      "precision": 0.05691957651351324,
+      "recall": 0.9886074372073981,
+      "confusion_pixels": {
+        "tp": 55537,
+        "fp": 920173,
+        "fn": 640,
+        "tn": 1137186
+      }
+    },
+    "0.4": {
+      "pixel_iou": 0.23398227259001367,
+      "pixel_dice": 0.37923117339263995,
+      "precision": 0.2376624372465618,
+      "recall": 0.9379283336596828,
+      "confusion_pixels": {
+        "tp": 52690,
+        "fp": 169011,
+        "fn": 3487,
+        "tn": 1888348
+      }
+    },
+    "0.5": {
+      "pixel_iou": 0.47073918039065493,
+      "pixel_dice": 0.6401395796984454,
+      "precision": 0.504623974873495,
+      "recall": 0.8751624330241914,
+      "confusion_pixels": {
+        "tp": 49164,
+        "fp": 48263,
+        "fn": 7013,
+        "tn": 2009096
+      }
+    },
+    "0.6": {
+      "pixel_iou": 0.5512575177692728,
+      "pixel_dice": 0.7107234117543396,
+      "precision": 0.6461070169817367,
+      "recall": 0.7897004112003133,
+      "confusion_pixels": {
+        "tp": 44363,
+        "fp": 24299,
+        "fn": 11814,
+        "tn": 2033060
+      }
+    },
+    "0.7": {
+      "pixel_iou": 0.5309296467693749,
+      "pixel_dice": 0.6936042396066502,
+      "precision": 0.7496536465333636,
+      "recall": 0.6453530804421739,
+      "confusion_pixels": {
+        "tp": 36254,
+        "fp": 12107,
+        "fn": 19923,
+        "tn": 2045252
+      }
+    },
+    "0.8": {
+      "pixel_iou": 0.34855347383550883,
+      "pixel_dice": 0.5169294070989491,
+      "precision": 0.8508424788870304,
+      "recall": 0.37123733912455276,
+      "confusion_pixels": {
+        "tp": 20855,
+        "fp": 3656,
+        "fn": 35322,
+        "tn": 2053703
+      }
+    }
+  },
+  "held_out_test": {
+    "pixel_iou": 0.5806522535727373,
+    "pixel_dice": 0.7346995548961425,
+    "precision": 0.8119491699118672,
+    "recall": 0.6708721422523285,
+    "confusion_pixels": {
+      "tp": 7923,
+      "fp": 1835,
+      "fn": 3887,
+      "tn": 1067699
+    }
+  },
+  "history": [
+    {
+      "epoch": 1,
+      "train_loss": 1.531521753028587,
+      "validation": {
+        "pixel_iou": 0.19855599115640085,
+        "pixel_dice": 0.3313253492059698,
+        "precision": 0.21343181689858895,
+        "recall": 0.7401783648112217,
+        "confusion_pixels": {
+          "tp": 41581,
+          "fp": 153240,
+          "fn": 14596,
+          "tn": 1904119
+        }
+      }
+    },
+    {
+      "epoch": 2,
+      "train_loss": 1.3730835340641163,
+      "validation": {
+        "pixel_iou": 0.1880843336590773,
+        "pixel_dice": 0.3166178163124377,
+        "precision": 0.19129012638699341,
+        "recall": 0.9181871584456273,
+        "confusion_pixels": {
+          "tp": 51581,
+          "fp": 218067,
+          "fn": 4596,
+          "tn": 1839292
+        }
+      }
+    },
+    {
+      "epoch": 3,
+      "train_loss": 1.3075181510713365,
+      "validation": {
+        "pixel_iou": 0.47073918039065493,
+        "pixel_dice": 0.6401395796984454,
+        "precision": 0.504623974873495,
+        "recall": 0.8751624330241914,
+        "confusion_pixels": {
+          "tp": 49164,
+          "fp": 48263,
+          "fn": 7013,
+          "tn": 2009096
+        }
+      }
+    },
+    {
+      "epoch": 4,
+      "train_loss": 1.2617559609589752,
+      "validation": {
+        "pixel_iou": 0.3703549365793033,
+        "pixel_dice": 0.540524103198822,
+        "precision": 0.3859233470712365,
+        "recall": 0.9017747476725351,
+        "confusion_pixels": {
+          "tp": 50659,
+          "fp": 80608,
+          "fn": 5518,
+          "tn": 1976751
+        }
+      }
+    },
+    {
+      "epoch": 5,
+      "train_loss": 1.214728664468836,
+      "validation": {
+        "pixel_iou": 0.3008151369566702,
+        "pixel_dice": 0.4625025161691216,
+        "precision": 0.3066291450288665,
+        "recall": 0.9407052708403795,
+        "confusion_pixels": {
+          "tp": 52846,
+          "fp": 119499,
+          "fn": 3331,
+          "tn": 1937860
+        }
+      }
+    },
+    {
+      "epoch": 6,
+      "train_loss": 1.1928841692430001,
+      "validation": {
+        "pixel_iou": 0.44593389798127747,
+        "pixel_dice": 0.6168109048468433,
+        "precision": 0.8084860730264107,
+        "recall": 0.49860263096996993,
+        "confusion_pixels": {
+          "tp": 28010,
+          "fp": 6635,
+          "fn": 28167,
+          "tn": 2050724
+        }
+      }
+    },
+    {
+      "epoch": 7,
+      "train_loss": 1.15645275954847,
+      "validation": {
+        "pixel_iou": 0.1965691903482465,
+        "pixel_dice": 0.32855465765592295,
+        "precision": 0.19899627175904502,
+        "recall": 0.9415775139291881,
+        "confusion_pixels": {
+          "tp": 52895,
+          "fp": 212914,
+          "fn": 3282,
+          "tn": 1844445
+        }
+      }
+    }
+  ],
+  "device": "cpu",
+  "warning": "Research benchmark only; external SAFE scene and operational performance are not validated."
+}
