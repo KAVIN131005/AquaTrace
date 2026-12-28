@@ -22,6 +22,26 @@ data/workspace.sqlite3
 *.sqlite3
 *.db
 
+# Datasets (keep locally, do not push)
+oilspill-detection-dataset-main/
+data/cases/
+data/tiles/
+data/*.provenance.json
+
+# Images & raster imagery
+*.png
+*.jpg
+*.jpeg
+*.webp
+*.bmp
+*.tif
+*.tiff
+
+# Spreadsheets & tabular data
+*.xlsx
+*.xls
+*.csv
+
 # OS & editor files
 .DS_Store
 Thumbs.db
