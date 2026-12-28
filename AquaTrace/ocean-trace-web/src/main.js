@@ -14,6 +14,7 @@ import AlertsView from './views/AlertsView.vue'
 import EvidenceView from './views/EvidenceView.vue'
 import ReportLibrary from './views/ReportLibrary.vue'
 import ReportsView from './views/ReportsView.vue'
+import LiveMonitorView from './views/LiveMonitorView.vue'
 
 const routes = [
   ...['admin','investigations','users','activity'].map(page=>({
@@ -23,6 +24,7 @@ const routes = [
   { path:'/login', component:LoginView },
   { path: '/history', component: HistoryView },
   { path: '/', component: GulfView },
+  { path: '/live', component: LiveMonitorView },
   { path: '/chips', redirect: '/new-investigation' },
   { path: '/new-investigation', component: NewInvestigationView },
   { path: '/results', component: ResultsView },

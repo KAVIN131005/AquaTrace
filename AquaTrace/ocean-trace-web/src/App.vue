@@ -31,6 +31,7 @@
         </template>
         <div class="nav-heading">Workspace</div>
         <router-link to="/" class="nav-link" active-class="active"><Icon name="gulf"/>Dashboard</router-link>
+        <router-link to="/live" class="nav-link" active-class="active"><Icon name="layers"/>Live Ocean Monitor</router-link>
         <router-link to="/history" class="nav-link" active-class="active"><Icon name="history"/>History</router-link>
         <router-link to="/evidence" class="nav-link" active-class="active"><Icon name="folder"/>Evidence management</router-link>
         <router-link to="/reports" class="nav-link" active-class="active"><Icon name="file"/>Reports</router-link>
